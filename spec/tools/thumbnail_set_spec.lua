@@ -1,0 +1,47 @@
+local H = require("spec.helper")
+local youtube = require("tuba.youtube")
+
+describe("thumbnail_set", function()
+  local call = H.tools(before_each, after_each)
+  local img
+  before_each(function() img = H.tmpfile("JPEGDATA", ".jpg") end)
+  after_each(function() os.remove(img) end)
+
+  it("POSTs the image bytes to thumbnails/set", function()
+    local calls = H.fake_http({ H.json_response(200, { items = { { default = { url = "https://i/d.jpg" } } } }) })
+    local r, out = call("thumbnail_set", { video_id = "v1", file = img })
+    assert.is_nil(r.result.isError)
+    assert.equal(1, #calls)
+    local req = H.shape(calls[1])
+    assert.equal("POST", req.method)
+    assert.equal(youtube.UPLOAD .. "/thumbnails/set", req.url)
+    assert.same({ videoId = "v1", uploadType = "media" }, req.query)
+    assert.equal("image/jpeg", calls[1].headers["content-type"])
+    assert.equal("JPEGDATA", calls[1].body)
+    assert.same({ video_id = "v1", thumbnails = { default = { url = "https://i/d.jpg" } } }, out)
+  end)
+
+  it("dry_run validates the file and returns the request", function()
+    local calls = H.fake_http({})
+    local _, out = call("thumbnail_set", { video_id = "v1", file = img, dry_run = true })
+    assert.equal(0, #calls)
+    assert.same({
+      dry_run = true, method = "POST", content_type = "image/jpeg", size = 8,
+      url = youtube.UPLOAD .. "/thumbnails/set?uploadType=media&videoId=v1",
+    }, out)
+    local bmp = H.tmpfile("x", ".bmp")
+    local r, text = call("thumbnail_set", { video_id = "v1", file = bmp, dry_run = true })
+    os.remove(bmp)
+    assert.is_true(r.result.isError)
+    assert.equal("Thumbnail must be a .jpg, .png or .gif file: " .. bmp, text)
+  end)
+
+  it("requires video_id and file", function()
+    H.fake_http({})
+    local r, text = call("thumbnail_set", { file = img })
+    assert.is_true(r.result.isError)
+    assert.equal("video_id is required", text)
+    r, text = call("thumbnail_set", { video_id = "v1" })
+    assert.equal("file is required", text)
+  end)
+end)

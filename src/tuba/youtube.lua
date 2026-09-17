@@ -244,7 +244,8 @@ end
 
 local IMAGE_TYPES = { jpg = "image/jpeg", jpeg = "image/jpeg", png = "image/png", gif = "image/gif" }
 
-function M.set_thumbnail(video_id, path)
+-- the thumbnails.set request, validated but not sent: { url, mime, bytes }
+function M.thumbnail_request(video_id, path)
   local ext = path:match("%.(%w+)$")
   local mime = ext and IMAGE_TYPES[ext:lower()]
   if not mime then error("Thumbnail must be a .jpg, .png or .gif file: " .. path, 0) end
@@ -253,24 +254,38 @@ function M.set_thumbnail(video_id, path)
   if #bytes > M.THUMBNAIL_MAX then
     error(("Thumbnail is %d bytes; YouTube allows at most %d"):format(#bytes, M.THUMBNAIL_MAX), 0)
   end
+  return {
+    url = url_with(M.UPLOAD, "/thumbnails/set", { videoId = video_id, uploadType = "media" }),
+    mime = mime,
+    bytes = bytes,
+  }
+end
+
+function M.set_thumbnail(video_id, path)
+  local req = M.thumbnail_request(video_id, path)
   local res, rerr = http.request{
     method = "POST",
-    url = url_with(M.UPLOAD, "/thumbnails/set", { videoId = video_id, uploadType = "media" }),
-    headers = { authorization = bearer(), ["content-type"] = mime },
-    body = bytes,
+    url = req.url,
+    headers = { authorization = bearer(), ["content-type"] = req.mime },
+    body = req.bytes,
   }
   if not res then error("YouTube request failed: " .. rerr, 0) end
   if res.status ~= 200 then error(M.api_error(res), 0) end
   return decode(res.body) or {}
 end
 
-function M.add_to_playlist(playlist_id, video_id)
-  return M.call("POST", "/playlistItems", { part = "snippet" }, {
+function M.playlist_item_body(playlist_id, video_id)
+  return {
     snippet = {
       playlistId = playlist_id,
       resourceId = { kind = "youtube#video", videoId = video_id },
     },
-  })
+  }
+end
+
+function M.add_to_playlist(playlist_id, video_id)
+  return M.call("POST", "/playlistItems", { part = "snippet" },
+    M.playlist_item_body(playlist_id, video_id))
 end
 
 return M

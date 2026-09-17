@@ -28,8 +28,9 @@ describe("MCP tools", function()
     local names = {}
     for i, t in ipairs(r.tools) do names[i] = t.name end
     assert.same({
-      "upload_video", "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages",
-      "whoami", "authorize",
+      "upload_video", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
+      "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "whoami",
+      "authorize",
     }, names)
     assert.same({ "file", "title", "privacy" }, r.tools[1].inputSchema.required)
     assert.same({ "public", "unlisted", "private" }, r.tools[1].inputSchema.properties.privacy.enum)

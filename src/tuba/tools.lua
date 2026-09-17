@@ -24,29 +24,53 @@ local function need_ids(args, key)
   return v
 end
 
-local UPLOAD_INPUT = S.obj({
+local function confirmed(args, tool)
+  if args.confirm ~= true then
+    fail(tool .. " needs confirm = true; a delete cannot be undone")
+  end
+end
+
+-- the metadata fields videos.insert and videos.update share
+local function metadata_fields()
+  return {
+    title = S.str("Title, up to 100 characters, no < or >"),
+    description = S.str("Description, up to 5000 bytes, no < or >"),
+    tags = S.arr(S.str(), "Tags, replacing the whole list. Total length, counting commas and quotes around tags with spaces, up to 500 characters"),
+    category_id = S.str("Numeric category id; list ids with video_categories"),
+    language = S.str("BCP-47 code of the title/description (e.g. en, pt-BR); list codes with languages. upload_video also uses it for the audio unless audio_language is set"),
+    audio_language = S.str("BCP-47 code of the spoken language"),
+    privacy = S.enum({ "public", "unlisted", "private" }, "Visibility"),
+    publish_at = S.str("RFC 3339 time at which YouTube publishes the video; requires privacy = private"),
+    license = S.enum({ "youtube", "creativeCommon" }, "License"),
+    embeddable = S.bool("Allow embedding on other sites"),
+    public_stats_viewable = S.bool("Show view counts publicly"),
+    made_for_kids = S.bool("Self-declared made-for-kids status (COPPA); omitted means the channel default applies"),
+    contains_synthetic_media = S.bool("Declare realistic altered or synthetic content"),
+    recording_date = S.str("RFC 3339 time the video was recorded"),
+  }
+end
+
+local function with(fields, extra)
+  for k, v in pairs(extra) do fields[k] = v end
+  return fields
+end
+
+local DRY_RUN = S.bool("Validate and return the exact request that would be sent, without sending it")
+
+local UPLOAD_INPUT = S.obj(with(metadata_fields(), {
   file = S.str("Path to the video file"),
-  title = S.str("Title, up to 100 characters, no < or >"),
-  privacy = S.enum({ "public", "unlisted", "private" }, "Visibility after upload"),
-  description = S.str("Description, up to 5000 bytes, no < or >"),
-  tags = S.arr(S.str(), "Tags. Total length, counting commas and quotes around tags with spaces, up to 500 characters"),
-  category_id = S.str("Numeric category id; list ids with video_categories"),
-  language = S.str("BCP-47 code of the title/description and, unless audio_language is set, the audio (e.g. en, pt-BR); list codes with languages"),
-  audio_language = S.str("BCP-47 code of the spoken language when it differs from language"),
-  publish_at = S.str("RFC 3339 time at which YouTube publishes the video; requires privacy = private"),
-  license = S.enum({ "youtube", "creativeCommon" }, "License"),
-  embeddable = S.bool("Allow embedding on other sites"),
-  public_stats_viewable = S.bool("Show view counts publicly"),
-  made_for_kids = S.bool("Self-declared made-for-kids status (COPPA); omitted means the channel default applies"),
-  contains_synthetic_media = S.bool("Declare realistic altered or synthetic content"),
-  recording_date = S.str("RFC 3339 time the video was recorded"),
   notify_subscribers = S.bool("Send the upload to subscribers' feeds (YouTube default: true)"),
   auto_levels = S.bool("Let YouTube auto-adjust lighting and color"),
   stabilize = S.bool("Let YouTube stabilize the video"),
   thumbnail = S.str("Path to a .jpg/.png/.gif under 2 MB to set after upload"),
   playlist_id = S.str("Playlist to add the video to after upload"),
-  dry_run = S.bool("Validate and return the exact request that would be sent, without uploading"),
-}, { "file", "title", "privacy" })
+  dry_run = DRY_RUN,
+}), { "file", "title", "privacy" })
+
+local UPDATE_INPUT = S.obj(with(metadata_fields(), {
+  video_id = S.str("Id of the video to update"),
+  dry_run = DRY_RUN,
+}), { "video_id" })
 
 local VIDEO_PARTS = "snippet,status,statistics,contentDetails"
 
@@ -88,6 +112,30 @@ local function upload(args)
   return out
 end
 
+local function update(args)
+  local a = video.given(args)
+  local id = need_string(a, "video_id")
+  local parts = a.recording_date ~= nil and "snippet,status,recordingDetails" or "snippet,status"
+  local data = youtube.call("GET", "/videos", { id = id, part = parts })
+  local item = data.items and data.items[1]
+  if not item then fail("No video with id " .. id .. " on this channel") end
+  local before = video.merge(item, {})
+  local body = video.merge(item, a)
+  local changes = video.diff(before, body)
+  if a.dry_run == true then
+    return {
+      dry_run = true,
+      method = "PUT",
+      path = "/videos",
+      query = { part = parts },
+      body = body,
+      changes = changes,
+    }
+  end
+  local res = youtube.call("PUT", "/videos", { part = parts }, body)
+  return { id = res.id or id, changes = changes, video = video.summary(res) }
+end
+
 -- summaries in the order of ids, plus the ids YouTube did not return
 local function summaries(ids)
   local by_id = {}
@@ -111,6 +159,103 @@ function M.register(srv)
       "Use dry_run to see the request first.",
     input = UPLOAD_INPUT,
     handler = upload,
+  }
+
+  srv:tool{
+    name = "video_update",
+    description = "Change a video's metadata: fetches its snippet and status, overwrites only the fields " ..
+      "given, sends the rest back unchanged. Tags given replace the list; tags not given stay as they were. " ..
+      "Costs 51 quota units. dry_run returns the merged body and the changed fields.",
+    input = UPDATE_INPUT,
+    handler = update,
+  }
+
+  srv:tool{
+    name = "video_delete",
+    description = "Delete videos, permanently. Needs confirm = true. Costs 50 quota units per video.",
+    input = S.obj({
+      ids = S.arr(S.str(), "Ids of the videos to delete"),
+      confirm = S.bool("Must be true; a delete cannot be undone"),
+      dry_run = DRY_RUN,
+    }, { "ids" }),
+    handler = function(args)
+      local ids = need_ids(args, "ids")
+      if args.dry_run == true then
+        local requests = {}
+        for i, id in ipairs(ids) do
+          requests[i] = { method = "DELETE", path = "/videos", query = { id = id } }
+        end
+        return { dry_run = true, requests = youtube.array(requests) }
+      end
+      confirmed(args, "video_delete")
+      local deleted, failed = {}, {}
+      for _, id in ipairs(ids) do
+        local ok, err = pcall(youtube.call, "DELETE", "/videos", { id = id })
+        if ok then deleted[#deleted + 1] = id
+        else failed[#failed + 1] = { id = id, error = tostring(err) } end
+      end
+      return { deleted = youtube.array(deleted), failed = #failed > 0 and youtube.array(failed) or nil }
+    end,
+  }
+
+  srv:tool{
+    name = "thumbnail_set",
+    description = "Set a video's custom thumbnail from a .jpg/.png/.gif under 2 MB. Costs 50 quota units.",
+    input = S.obj({
+      video_id = S.str("Id of the video"),
+      file = S.str("Path to the image"),
+      dry_run = DRY_RUN,
+    }, { "video_id", "file" }),
+    handler = function(args)
+      local id, file = need_string(args, "video_id"), need_string(args, "file")
+      if args.dry_run == true then
+        local req = youtube.thumbnail_request(id, file)
+        return { dry_run = true, method = "POST", url = req.url, content_type = req.mime, size = #req.bytes }
+      end
+      local res = youtube.set_thumbnail(id, file)
+      return { video_id = id, thumbnails = res.items and res.items[1] or nil }
+    end,
+  }
+
+  srv:tool{
+    name = "playlist_add",
+    description = "Add a video to the end of a playlist. Costs 50 quota units.",
+    input = S.obj({
+      playlist_id = S.str("Id of the playlist"),
+      video_id = S.str("Id of the video"),
+      dry_run = DRY_RUN,
+    }, { "playlist_id", "video_id" }),
+    handler = function(args)
+      local pl, id = need_string(args, "playlist_id"), need_string(args, "video_id")
+      if args.dry_run == true then
+        return {
+          dry_run = true, method = "POST", path = "/playlistItems", query = { part = "snippet" },
+          body = youtube.playlist_item_body(pl, id),
+        }
+      end
+      local res = youtube.add_to_playlist(pl, id)
+      return { id = res.id, playlist_id = pl, video_id = id, position = res.snippet and res.snippet.position }
+    end,
+  }
+
+  srv:tool{
+    name = "playlist_item_delete",
+    description = "Remove an item from a playlist by its playlist item id (from playlist_items), " ..
+      "not the video id. Needs confirm = true. Costs 50 quota units.",
+    input = S.obj({
+      id = S.str("Playlist item id"),
+      confirm = S.bool("Must be true"),
+      dry_run = DRY_RUN,
+    }, { "id" }),
+    handler = function(args)
+      local id = need_string(args, "id")
+      if args.dry_run == true then
+        return { dry_run = true, method = "DELETE", path = "/playlistItems", query = { id = id } }
+      end
+      confirmed(args, "playlist_item_delete")
+      youtube.call("DELETE", "/playlistItems", { id = id })
+      return { deleted = id }
+    end,
   }
 
   srv:tool{
