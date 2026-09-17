@@ -1,0 +1,27 @@
+#!/usr/bin/env lua5.4
+local function script_path()
+  local p = arg[0]
+  local ok, fh = pcall(io.popen, "readlink -f '" .. p:gsub("'", "'\\''") .. "' 2>/dev/null")
+  if ok and fh then
+    local real = fh:read("*l")
+    fh:close()
+    if real and real ~= "" then p = real end
+  end
+  return p
+end
+
+local here = script_path():match("^(.*)[/\\]") or "."
+local root = here .. "/.."
+local rocks = root .. "/.rocks"
+package.path = table.concat({
+  root .. "/src/?.lua",
+  root .. "/src/?/init.lua",
+  rocks .. "/share/lua/5.4/?.lua",
+  rocks .. "/share/lua/5.4/?/init.lua",
+  root .. "/../rocksmcp/src/?.lua",
+  root .. "/../rocksmcp/src/?/init.lua",
+  package.path,
+}, ";")
+package.cpath = rocks .. "/lib/lua/5.4/?.so;" .. package.cpath
+
+require("tuba.cli").main(arg)

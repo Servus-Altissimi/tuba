@@ -1,0 +1,6 @@
+*.rock
+/.luarocks/
+/lua_modules/
+*.token.json
+client_secret.json
+/.rocks/
