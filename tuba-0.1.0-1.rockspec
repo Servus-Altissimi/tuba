@@ -2,8 +2,8 @@ package = "tuba"
 version = "0.1.0-1"
 source = { url = "git+https://example.invalid/tuba.git" }
 description = {
-  summary = "YouTube uploads from the terminal and from an MCP client, in Lua",
-  detailed = "MCP server (RocksMCP) and CLI for uploading videos to YouTube with their full metadata. Sends exactly what you give it.",
+  summary = "YouTube from the terminal and from an MCP client, in Lua",
+  detailed = "MCP server (RocksMCP) and CLI for YouTube: uploads with their full metadata, updates, listings, playlists and Analytics API reports. Sends exactly what you give it.",
   license = "MIT",
 }
 dependencies = {
