@@ -29,7 +29,8 @@ describe("MCP tools", function()
     for i, t in ipairs(r.tools) do names[i] = t.name end
     assert.same({
       "upload_video", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
-      "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "whoami",
+      "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
+      "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "whoami",
       "authorize",
     }, names)
     assert.same({ "file", "title", "privacy" }, r.tools[1].inputSchema.required)

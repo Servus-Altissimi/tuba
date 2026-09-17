@@ -1,5 +1,6 @@
--- YouTube Data API v3 client: JSON calls, resumable video upload, thumbnail
--- and playlist helpers. Bodies are sent as given; nothing is added.
+-- YouTube Data API v3 (and Analytics API v2) client: JSON calls, resumable
+-- video upload, thumbnail and playlist helpers. Bodies are sent as given;
+-- nothing is added.
 local json = require("dkjson")
 local socket = require("socket")
 local http = require("tuba.http")
@@ -10,6 +11,7 @@ local M = {}
 
 M.API = "https://www.googleapis.com/youtube/v3"
 M.UPLOAD = "https://www.googleapis.com/upload/youtube/v3"
+M.ANALYTICS = "https://youtubeanalytics.googleapis.com/v2"
 M.PAGE = 50
 M.RETRIES = 5
 M.BLOCK = 256 * 1024
@@ -47,10 +49,11 @@ local function url_with(base, path, query)
   return base .. path .. (qs ~= "" and ("?" .. qs) or "")
 end
 
+-- path is relative to the Data API, or a full URL (the Analytics API)
 function M.call(method, path, query, body)
   local res, err = http.request{
     method = method,
-    url = url_with(M.API, path, query),
+    url = url_with(path:match("^https?://") and "" or M.API, path, query),
     headers = {
       authorization = bearer(),
       ["content-type"] = body and "application/json; charset=UTF-8" or nil,

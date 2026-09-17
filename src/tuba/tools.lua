@@ -151,6 +151,55 @@ local function summaries(ids)
   return youtube.array(videos), #missing > 0 and youtube.array(missing) or nil
 end
 
+local function date(v, name)
+  if type(v) ~= "string" or not v:match("^%d%d%d%d%-%d%d%-%d%d$") then
+    fail(name .. " must be a date as YYYY-MM-DD")
+  end
+  return v
+end
+
+-- one Analytics API query; q keys are the tool argument names
+local function report(q)
+  local query = {
+    ids = "channel==MINE",
+    startDate = date(q.start_date, "start_date"),
+    endDate = date(q.end_date, "end_date"),
+    metrics = q.metrics,
+    dimensions = q.dimensions,
+    filters = q.filters,
+    sort = q.sort,
+    maxResults = q.max_results,
+  }
+  local data = youtube.call("GET", youtube.ANALYTICS .. "/reports", query)
+  local columns = {}
+  for i, h in ipairs(data.columnHeaders or {}) do columns[i] = h.name end
+  return { columns = youtube.array(columns), rows = youtube.array(data.rows or {}) }
+end
+
+local ANALYTICS_NOTE = "Days are Pacific time; data lags 2 to 3 days."
+
+local function preset_input(extra, required)
+  return S.obj(with({
+    start_date = S.str("First day, YYYY-MM-DD"),
+    end_date = S.str("Last day, YYYY-MM-DD"),
+    video_id = S.str("Only this video"),
+  }, extra or {}), required or { "start_date", "end_date" })
+end
+
+local function preset(dimensions, metrics, sort)
+  return function(args)
+    return report{
+      start_date = args.start_date,
+      end_date = args.end_date,
+      dimensions = dimensions,
+      metrics = metrics,
+      sort = sort,
+      filters = args.video_id and ("video==" .. need_string(args, "video_id")) or nil,
+      max_results = args.max_results,
+    }
+  end
+end
+
 function M.register(srv)
   srv:tool{
     name = "upload_video",
@@ -320,6 +369,60 @@ function M.register(srv)
     input = S.obj({ hl = S.str("Language for the names, e.g. fr") }),
     handler = function(args)
       return { languages = youtube.languages(args.hl) }
+    end,
+  }
+
+  srv:tool{
+    name = "analytics_report",
+    description = "A YouTube Analytics query for the authorized channel (ids=channel==MINE). " ..
+      "Returns column names and rows. " .. ANALYTICS_NOTE,
+    input = S.obj({
+      start_date = S.str("First day, YYYY-MM-DD"),
+      end_date = S.str("Last day, YYYY-MM-DD"),
+      metrics = S.str("Comma-separated metrics, e.g. views,estimatedMinutesWatched,likes"),
+      dimensions = S.str("Comma-separated dimensions, e.g. day, video, insightTrafficSourceType"),
+      filters = S.str("Semicolon-separated filters, e.g. video==ID;country==US"),
+      sort = S.str("Comma-separated sort, - prefix for descending, e.g. -views"),
+      max_results = S.int("Maximum rows"),
+    }, { "start_date", "end_date", "metrics" }),
+    handler = function(args)
+      need_string(args, "metrics")
+      return report(args)
+    end,
+  }
+
+  srv:tool{
+    name = "analytics_videos",
+    description = "Views, average view percentage and duration, likes per video, most viewed first. " .. ANALYTICS_NOTE,
+    input = preset_input({ max_results = S.int("Maximum videos, up to 200 (the default; the API requires it for a per-video report)") }),
+    handler = function(args)
+      -- dimensions=video is rejected without maxResults unless filtered to one video
+      if args.max_results == nil and args.video_id == nil then args.max_results = 200 end
+      return preset("video", "views,averageViewPercentage,averageViewDuration,likes", "-views")(args)
+    end,
+  }
+
+  srv:tool{
+    name = "analytics_daily",
+    description = "Views, minutes watched and subscribers gained per day, for the channel or one video. " .. ANALYTICS_NOTE,
+    input = preset_input(),
+    handler = preset("day", "views,estimatedMinutesWatched,subscribersGained"),
+  }
+
+  srv:tool{
+    name = "analytics_traffic",
+    description = "Views per traffic source type, for the channel or one video. " .. ANALYTICS_NOTE,
+    input = preset_input(),
+    handler = preset("insightTrafficSourceType", "views"),
+  }
+
+  srv:tool{
+    name = "analytics_retention",
+    description = "Audience retention of one video: watch ratio at each elapsed-time ratio. " .. ANALYTICS_NOTE,
+    input = preset_input(nil, { "start_date", "end_date", "video_id" }),
+    handler = function(args)
+      need_string(args, "video_id")
+      return preset("elapsedVideoTimeRatio", "audienceWatchRatio")(args)
     end,
   }
 
