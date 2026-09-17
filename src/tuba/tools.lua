@@ -7,6 +7,23 @@ local video = require("tuba.video")
 local S = mcp.schema
 local M = {}
 
+local function fail(msg) error(msg, 0) end
+
+local function need_string(args, key)
+  local v = args[key]
+  if type(v) ~= "string" or v == "" then fail(key .. " is required") end
+  return v
+end
+
+local function need_ids(args, key)
+  local v = args[key]
+  if type(v) ~= "table" or #v == 0 then fail(key .. " must be a non-empty array of ids") end
+  for _, id in ipairs(v) do
+    if type(id) ~= "string" or id == "" then fail(key .. " must be non-empty strings") end
+  end
+  return v
+end
+
 local UPLOAD_INPUT = S.obj({
   file = S.str("Path to the video file"),
   title = S.str("Title, up to 100 characters, no < or >"),
@@ -30,6 +47,8 @@ local UPLOAD_INPUT = S.obj({
   playlist_id = S.str("Playlist to add the video to after upload"),
   dry_run = S.bool("Validate and return the exact request that would be sent, without uploading"),
 }, { "file", "title", "privacy" })
+
+local VIDEO_PARTS = "snippet,status,statistics,contentDetails"
 
 local function upload(args)
   local plan = video.build(args)
@@ -69,6 +88,21 @@ local function upload(args)
   return out
 end
 
+-- summaries in the order of ids, plus the ids YouTube did not return
+local function summaries(ids)
+  local by_id = {}
+  for _, item in ipairs(youtube.videos(ids, VIDEO_PARTS)) do by_id[item.id] = item end
+  local videos, missing = {}, {}
+  for _, id in ipairs(ids) do
+    if by_id[id] then
+      videos[#videos + 1] = video.summary(by_id[id])
+    else
+      missing[#missing + 1] = id
+    end
+  end
+  return youtube.array(videos), #missing > 0 and youtube.array(missing) or nil
+end
+
 function M.register(srv)
   srv:tool{
     name = "upload_video",
@@ -77,6 +111,50 @@ function M.register(srv)
       "Use dry_run to see the request first.",
     input = UPLOAD_INPUT,
     handler = upload,
+  }
+
+  srv:tool{
+    name = "channel",
+    description = "The authorized channel: id, title, handle, counts and the uploads playlist id. 1 quota unit.",
+    input = S.obj({}),
+    handler = function() return youtube.my_channel() end,
+  }
+
+  srv:tool{
+    name = "video_list",
+    description = "Metadata, status and statistics for videos by id, any number (fetched 50 per call, " ..
+      "1 quota unit each). Ids YouTube does not return come back under missing.",
+    input = S.obj({ ids = S.arr(S.str(), "Video ids") }, { "ids" }),
+    handler = function(args)
+      local videos, missing = summaries(need_ids(args, "ids"))
+      return { videos = videos, missing = missing }
+    end,
+  }
+
+  srv:tool{
+    name = "playlist_items",
+    description = "Every item of a playlist, in order, following pages to the end (1 quota unit per 50). " ..
+      "The item id is what playlist_item_delete takes.",
+    input = S.obj({ playlist_id = S.str("Playlist id; the channel's uploads playlist comes from channel") }, { "playlist_id" }),
+    handler = function(args)
+      return { items = youtube.playlist_items(need_string(args, "playlist_id")) }
+    end,
+  }
+
+  srv:tool{
+    name = "my_videos",
+    description = "Every video on the authorized channel with metadata, status and statistics, newest first " ..
+      "(channel, uploads playlist pages, then 1 quota unit per 50 videos).",
+    input = S.obj({}),
+    handler = function()
+      local ch = youtube.my_channel()
+      if not ch.uploads_playlist then fail("Channel has no uploads playlist") end
+      local ids = {}
+      for i, item in ipairs(youtube.playlist_items(ch.uploads_playlist)) do ids[i] = item.video_id end
+      local videos, missing = youtube.array({}), nil
+      if #ids > 0 then videos, missing = summaries(ids) end
+      return { channel_id = ch.id, uploads_playlist = ch.uploads_playlist, videos = videos, missing = missing }
+    end,
   }
 
   srv:tool{

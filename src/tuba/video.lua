@@ -1,5 +1,6 @@
--- Turn upload arguments into the exact videos.insert request. Pure: no IO
--- beyond stat-ing the file, so the result can be printed before sending.
+-- Turn upload arguments into the exact videos.insert request, and a video
+-- resource into a flat summary. Pure: no IO beyond stat-ing the file, so the
+-- result can be printed before sending.
 local json = require("dkjson")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
@@ -161,6 +162,36 @@ function M.build(args)
     params = params,
     thumbnail = thumbnail,
     playlist_id = playlist_id,
+  }
+end
+
+-- one flat table per video resource, keyed like the tool arguments
+function M.summary(v)
+  local sn, st, stats, cd = v.snippet or {}, v.status or {}, v.statistics or {}, v.contentDetails or {}
+  return {
+    id = v.id,
+    url = v.id and ("https://youtu.be/" .. v.id) or nil,
+    published_at = sn.publishedAt,
+    title = sn.title,
+    description = sn.description,
+    tags = sn.tags and youtube.array(sn.tags) or nil,
+    category_id = sn.categoryId,
+    language = sn.defaultLanguage,
+    audio_language = sn.defaultAudioLanguage,
+    privacy = st.privacyStatus,
+    publish_at = st.publishAt,
+    upload_status = st.uploadStatus,
+    license = st.license,
+    embeddable = st.embeddable,
+    public_stats_viewable = st.publicStatsViewable,
+    made_for_kids = st.selfDeclaredMadeForKids,
+    contains_synthetic_media = st.containsSyntheticMedia,
+    views = tonumber(stats.viewCount),
+    likes = tonumber(stats.likeCount),
+    comments = tonumber(stats.commentCount),
+    duration = cd.duration,
+    definition = cd.definition,
+    recording_date = v.recordingDetails and v.recordingDetails.recordingDate,
   }
 end
 

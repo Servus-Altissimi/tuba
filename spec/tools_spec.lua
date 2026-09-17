@@ -23,11 +23,14 @@ describe("MCP tools", function()
     auth.status, auth.login = real.status, real.login
   end)
 
-  it("lists the five tools with required fields", function()
+  it("lists every tool with required fields", function()
     local r = H.rpc(e, { jsonrpc = "2.0", id = 2, method = "tools/list" })[1].result
     local names = {}
     for i, t in ipairs(r.tools) do names[i] = t.name end
-    assert.same({ "upload_video", "video_categories", "languages", "whoami", "authorize" }, names)
+    assert.same({
+      "upload_video", "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages",
+      "whoami", "authorize",
+    }, names)
     assert.same({ "file", "title", "privacy" }, r.tools[1].inputSchema.required)
     assert.same({ "public", "unlisted", "private" }, r.tools[1].inputSchema.properties.privacy.enum)
   end)

@@ -10,6 +10,7 @@ local M = {}
 
 M.API = "https://www.googleapis.com/youtube/v3"
 M.UPLOAD = "https://www.googleapis.com/upload/youtube/v3"
+M.PAGE = 50
 M.RETRIES = 5
 M.BLOCK = 256 * 1024
 M.SLEEP = socket.sleep
@@ -84,10 +85,13 @@ function M.languages(hl)
 end
 
 function M.my_channel()
-  local data = M.call("GET", "/channels", { part = "snippet,statistics", mine = "true" })
+  local data = M.call("GET", "/channels", {
+    part = "snippet,statistics,contentDetails,status", mine = "true",
+  })
   local ch = data.items and data.items[1]
   if not ch then error("No YouTube channel on this Google account", 0) end
   local st = ch.statistics or {}
+  local related = ch.contentDetails and ch.contentDetails.relatedPlaylists or {}
   return {
     id = ch.id,
     title = ch.snippet and ch.snippet.title,
@@ -95,7 +99,44 @@ function M.my_channel()
     subscribers = tonumber(st.subscriberCount),
     videos = tonumber(st.videoCount),
     views = tonumber(st.viewCount),
+    uploads_playlist = related.uploads,
+    privacy = ch.status and ch.status.privacyStatus,
   }
+end
+
+-- raw video resources for the ids, in the order given, PAGE ids per call
+function M.videos(ids, part)
+  local out = {}
+  for i = 1, #ids, M.PAGE do
+    local batch = {}
+    for j = i, math.min(i + M.PAGE - 1, #ids) do batch[#batch + 1] = ids[j] end
+    local data = M.call("GET", "/videos", { id = table.concat(batch, ","), part = part })
+    for _, item in ipairs(data.items or {}) do out[#out + 1] = item end
+  end
+  return array(out)
+end
+
+-- every item of a playlist, following nextPageToken to the end
+function M.playlist_items(playlist_id)
+  local out, token = {}, nil
+  repeat
+    local data = M.call("GET", "/playlistItems", {
+      playlistId = playlist_id, part = "snippet,contentDetails",
+      maxResults = M.PAGE, pageToken = token,
+    })
+    for _, item in ipairs(data.items or {}) do
+      local sn, cd = item.snippet or {}, item.contentDetails or {}
+      out[#out + 1] = {
+        id = item.id,
+        video_id = cd.videoId or (sn.resourceId and sn.resourceId.videoId),
+        position = sn.position,
+        published_at = cd.videoPublishedAt or sn.publishedAt,
+        title = sn.title,
+      }
+    end
+    token = data.nextPageToken
+  until not token
+  return array(out)
 end
 
 -- ltn12-style source over a file region, in big blocks

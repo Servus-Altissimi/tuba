@@ -81,4 +81,33 @@ function H.use_dir(dir)
   config.dir = function() return dir end
 end
 
+-- { method, url (no query), query (decoded), body (decoded JSON) } of a recorded call
+function H.shape(rec)
+  local url, qs = rec.url:match("^([^?]*)%??(.*)$")
+  local body = rec.body and json.decode(rec.body)
+  return { method = rec.method, url = url, query = http.decode_query(qs), body = body or nil }
+end
+
+-- Inside a describe, given its before_each and after_each: a fresh MCP
+-- session per test with a fake bearer token. Returns
+-- call(name, args) -> response, decoded result.
+function H.tools(before_each, after_each)
+  local auth = require("tuba.auth")
+  local e, real_token, real_request
+  before_each(function()
+    real_token, real_request = auth.access_token, http.request
+    auth.access_token = function() return "tok" end
+    e = require("tuba").server():engine()
+    H.init(e)
+  end)
+  after_each(function()
+    auth.access_token, http.request = real_token, real_request
+  end)
+  local n = 100
+  return function(name, args)
+    n = n + 1
+    return H.call(e, n, name, args or setmetatable({}, { __jsontype = "object" }))
+  end
+end
+
 return H
