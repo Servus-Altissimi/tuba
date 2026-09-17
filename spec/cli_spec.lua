@@ -36,6 +36,22 @@ describe("cli", function()
     assert.truthy(out:find("--dry-run", 1, true))
   end)
 
+  it("lists every tool with every flag", function()
+    local code, out = run({ "tools" })
+    assert.equal(0, code)
+    local srv = require("tuba").server()
+    local n = 0
+    for name, tool in pairs(srv.registry.tools) do
+      n = n + 1
+      assert.truthy(out:find("\n" .. name .. "  ", 1, true) or out:find("^" .. name .. "  "), name)
+      for key in pairs(tool.input.properties) do
+        local flag = "--" .. key:gsub("_", "-") .. " "
+        assert.truthy(out:find(flag, 1, true), name .. " " .. flag)
+      end
+    end
+    assert.equal(19, n)
+  end)
+
   it("fails on unknown commands", function()
     local code, _, err = run({ "frobnicate" })
     assert.equal(2, code)
