@@ -428,7 +428,7 @@ function M.register(srv)
 
   srv:tool{
     name = "whoami",
-    description = "Authorization status and the channel uploads would go to.",
+    description = "Authorization status, the credentials directory (TUBA_DIR) and the channel uploads would go to.",
     input = S.obj({}),
     handler = function()
       local st = auth.status()

@@ -218,10 +218,11 @@ end
 function M.status()
   local tok = M.load_token()
   if not tok then
-    return { authorized = false, token_path = config.token_path(), hint = NOT_AUTHORIZED }
+    return { authorized = false, dir = config.dir(), token_path = config.token_path(), hint = NOT_AUTHORIZED }
   end
   return {
     authorized = true,
+    dir = config.dir(),
     token_path = config.token_path(),
     scope = tok.scope,
     access_token_expires_in = tok.expires_at and (tok.expires_at - M.NOW()) or nil,
