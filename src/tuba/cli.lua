@@ -111,6 +111,8 @@ function M.run(argv, out, err)
   end)
   if not ok then err(tostring(res) .. "\n") return 1 end
   if type(res) == "string" then out(res .. "\n") else out(json.encode(res, { indent = true }) .. "\n") end
+  -- a report that says ok = false (video_check) is a failed command
+  if type(res) == "table" and res.ok == false then return 1 end
   return 0
 end
 

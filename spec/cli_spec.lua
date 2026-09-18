@@ -61,7 +61,7 @@ describe("cli", function()
 
   it("calls a tool and prints JSON", function()
     local file = H.tmpfile("v", ".mp4")
-    local code, out = run({ "upload_video", "--file", file, "--title", "T", "--privacy", "private", "--dry-run", "true" })
+    local code, out = run({ "upload_video", "--file", file, "--title", "T", "--privacy", "private", "--dry-run", "true", "--skip-check", "true" })
     os.remove(file)
     assert.equal(0, code)
     assert.truthy(out:find('"privacyStatus":"private"', 1, true))

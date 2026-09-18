@@ -18,6 +18,7 @@ build = {
   modules = {
     ["tuba"] = "src/tuba/init.lua",
     ["tuba.auth"] = "src/tuba/auth.lua",
+    ["tuba.check"] = "src/tuba/check.lua",
     ["tuba.cli"] = "src/tuba/cli.lua",
     ["tuba.config"] = "src/tuba/config.lua",
     ["tuba.defaults"] = "src/tuba/defaults.lua",

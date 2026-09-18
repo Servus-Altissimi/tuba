@@ -78,6 +78,7 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | Tool | Purpose | Quota |
 |---|---|---|
 | `upload_video` | Upload a file with title, description, tags, category, language, privacy, schedule, license, kids/synthetic flags, recording date, thumbnail, playlist, the profile's defaults under all of it. `dry_run` returns the exact request instead of sending it. | 1600 |
+| `video_check` | Lint before uploading: ffprobe (1080p, vertical or square for a Short, under 180 s, audio, first frame not black), title/description/tag limits, hashtag counts, the first 40 title characters the feed shows. `ok = false` exits 1 in the terminal. `upload_video` runs it unless `skip_check`. | 0 |
 | `defaults_show`, `defaults_set` | Read or set one of the profile's upload defaults | 0 |
 | `video_update` | Change any of those fields on an existing video. Fetches the video, overwrites only what you pass, sends the rest back as it was. Tags you pass replace the list; tags you do not pass stay. `dry_run` returns the merged body and the changed fields. | 51 |
 | `video_delete` | Delete videos by id. Needs `confirm = true`. | 50 each |
@@ -116,6 +117,7 @@ Every tool is also a subcommand:
 ```sh
 bin/tuba upload_video --file talk.mp4 --title "Talk" --privacy unlisted \
   --tags "lua,mcp" --language en --category-id 28 --dry-run true
+bin/tuba video_check --file short.mp4 --title "a title that keeps going well past what the feed shows #lua"
 bin/tuba my_videos
 bin/tuba video_update --video-id dQw4w9WgXcQ --title "New title" --dry-run true
 bin/tuba analytics_traffic --start-date 2026-09-01 --end-date 2026-09-14 --video-id dQw4w9WgXcQ

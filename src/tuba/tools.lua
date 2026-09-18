@@ -6,6 +6,7 @@ local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 local video = require("tuba.video")
 local defaults = require("tuba.defaults")
+local check = require("tuba.check")
 
 local S = mcp.schema
 local M = {}
@@ -88,6 +89,7 @@ local UPLOAD_INPUT = S.obj(with(metadata_fields(), {
   stabilize = S.bool("Let YouTube stabilize the video"),
   thumbnail = S.str("Path to a .jpg/.png/.gif under 2 MB to set after upload"),
   playlist_id = S.str("Playlist to add the video to after upload"),
+  skip_check = S.bool("Upload even when video_check reports problems"),
   dry_run = DRY_RUN,
 }), { "file", "title", "privacy" })
 
@@ -102,6 +104,14 @@ local function upload(args)
   local from_defaults
   args, from_defaults = defaults.apply(args)
   local plan = video.build(args)
+  local report
+  if args.skip_check ~= true then
+    report = check.run({ file = args.file, title = args.title, description = args.description, tags = args.tags })
+    if not report.ok then
+      fail("video_check found: " .. table.concat(report.problems, "; ") ..
+        ". Fix the file or pass skip_check = true.")
+    end
+  end
   if args.dry_run == true then
     return {
       dry_run = true,
@@ -112,6 +122,7 @@ local function upload(args)
       thumbnail = plan.thumbnail,
       playlist_id = plan.playlist_id,
       from_defaults = youtube.array(from_defaults),
+      check = report,
     }
   end
   local res = youtube.upload_video(plan.body, plan.params, plan.file)
@@ -136,6 +147,7 @@ local function upload(args)
     if not ok then warnings[#warnings + 1] = "playlist: " .. tostring(err) end
   end
   if #warnings > 0 then out.warnings = youtube.array(warnings) end
+  if report and #report.warnings > 0 then out.check_warnings = report.warnings end
   return out
 end
 
@@ -235,6 +247,23 @@ function M.register(srv)
       "Costs 1600 quota units. Use dry_run to see the request first and which fields came from defaults.",
     input = UPLOAD_INPUT,
     handler = upload,
+  }
+
+  srv:tool{
+    name = "video_check",
+    description = "Lint before uploading: ffprobe the file (vertical or square, height >= 1080, " ..
+      "under 180 s for a Short, audio present, first frame not black), the title (<= 100 characters, no < >, " ..
+      "the first 40 as the Shorts feed shows them), description (<= 5000 bytes), tags (<= 500 characters " ..
+      "counting commas and quotes), hashtag counts. ok = false on any problem; upload_video runs this unless skip_check.",
+    input = S.obj({
+      file = S.str("Path to the video file"),
+      title = S.str("Title to check"),
+      description = S.str("Description to check"),
+      tags = S.arr(S.str(), "Tags to check"),
+    }, { "file" }),
+    handler = function(args)
+      return check.run(args)
+    end,
   }
 
   srv:tool{

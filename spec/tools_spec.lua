@@ -3,6 +3,7 @@ local tuba = require("tuba")
 local auth = require("tuba.auth")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
+local check = require("tuba.check")
 
 describe("MCP tools", function()
   local file, e, dir
@@ -18,6 +19,8 @@ describe("MCP tools", function()
       real[k] = youtube[k]
     end
     real.status, real.login = auth.status, auth.login
+    real.check = check.run
+    check.run = function() return { ok = true, problems = {}, warnings = {} } end
   end)
   after_each(function()
     os.remove(file)
@@ -27,6 +30,7 @@ describe("MCP tools", function()
       if youtube[k] then youtube[k] = v end
     end
     auth.status, auth.login = real.status, real.login
+    check.run = real.check
   end)
 
   it("lists every tool with required fields", function()
@@ -34,7 +38,7 @@ describe("MCP tools", function()
     local names = {}
     for i, t in ipairs(r.tools) do names[i] = t.name end
     assert.same({
-      "upload_video", "defaults_show", "defaults_set", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
+      "upload_video", "video_check", "defaults_show", "defaults_set", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
       "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
       "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "whoami",
       "authorize", "profiles",
