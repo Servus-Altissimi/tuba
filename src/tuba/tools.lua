@@ -90,6 +90,7 @@ local UPLOAD_INPUT = S.obj(with(metadata_fields(), {
   stabilize = S.bool("Let YouTube stabilize the video"),
   thumbnail = S.str("Path to a .jpg/.png/.gif under 2 MB to set after upload"),
   playlist_id = S.str("Playlist to add the video to after upload"),
+  localizations = S.str("Path to a JSON file of translated titles and descriptions, {\"de\": {\"title\": ..., \"description\": ...}, ...}; needs language"),
   skip_check = S.bool("Upload even when video_check reports problems"),
   dry_run = DRY_RUN,
 }), { "file", "title", "privacy" })
@@ -101,9 +102,18 @@ local UPDATE_INPUT = S.obj(with(metadata_fields(), {
 
 local VIDEO_PARTS = "snippet,status,statistics,contentDetails"
 
+local function read_json(path, what)
+  local raw, err = config.read_file(path)
+  if not raw then fail("Cannot read " .. what .. ": " .. err) end
+  local t = json.decode(raw)
+  if type(t) ~= "table" then fail(what .. " is not a JSON object: " .. path) end
+  return t
+end
+
 local function upload(args)
   local from_defaults
   args, from_defaults = defaults.apply(args)
+  if type(args.localizations) == "string" then args.localizations = read_json(args.localizations, "localizations") end
   local plan = video.build(args)
   local report
   if args.skip_check ~= true then
@@ -258,6 +268,127 @@ function M.register(srv)
       "Costs 51 quota units. dry_run returns the merged body and the changed fields.",
     input = UPDATE_INPUT,
     handler = update,
+  }
+
+  srv:tool{
+    name = "video_localize",
+    description = "Translated title and description for a video (videos.update part=localizations). One language " ..
+      "as arguments, or a JSON file {\"de\": {\"title\": ..., \"description\": ...}, ...}. Existing localizations " ..
+      "stay; the given languages replace theirs. Sets the video's default language when it has none. Costs 51 quota units.",
+    input = S.obj({
+      video_id = S.str("The video"),
+      language = S.str("BCP-47 code of the translation, e.g. de"),
+      title = S.str("Translated title"),
+      description = S.str("Translated description"),
+      file = S.str("Path to a JSON file of several languages"),
+      default_language = S.str("The video's own language, used only when the video has no defaultLanguage yet " ..
+        "(falls back to its audio language)"),
+      dry_run = DRY_RUN,
+    }, { "video_id" }),
+    handler = function(args)
+      local a = video.given(args)
+      local id = need_string(a, "video_id")
+      local given = {}
+      if a.file then
+        for lang, loc in pairs(read_json(a.file, "localizations file")) do given[lang] = loc end
+      end
+      if a.language or a.title or a.description then
+        given[need_string(a, "language")] = { title = a.title, description = a.description }
+      end
+      local locs = video.localizations(given)
+      local data = youtube.call("GET", "/videos", { id = id, part = "snippet,localizations" })
+      local item = data.items and data.items[1]
+      if not item then fail("No video with id " .. id .. " on this channel") end
+      local body = { id = id, localizations = youtube.object({}) }
+      for lang, loc in pairs(item.localizations or {}) do body.localizations[lang] = loc end
+      local changes = {}
+      for lang, loc in pairs(locs) do
+        local before = body.localizations[lang]
+        body.localizations[lang] = loc
+        changes[#changes + 1] = { language = lang, from = before, to = loc }
+      end
+      table.sort(changes, function(x, y) return x.language < y.language end)
+      local parts = "localizations"
+      local snippet = item.snippet or {}
+      if not snippet.defaultLanguage then
+        local lang = a.default_language or snippet.defaultAudioLanguage
+        if not lang then fail("The video has no default language; pass default_language") end
+        snippet.defaultLanguage = lang
+        body.snippet = snippet
+        parts = "snippet,localizations"
+      end
+      if a.dry_run == true then
+        return { dry_run = true, method = "PUT", path = "/videos", query = { part = parts }, body = body, changes = youtube.array(changes) }
+      end
+      local res = youtube.call("PUT", "/videos", { part = parts }, body)
+      local languages = {}
+      for lang in pairs(res.localizations or body.localizations) do languages[#languages + 1] = lang end
+      table.sort(languages)
+      return { id = res.id or id, default_language = snippet.defaultLanguage, languages = youtube.array(languages),
+        changes = youtube.array(changes) }
+    end,
+  }
+
+  srv:tool{
+    name = "caption_upload",
+    description = "Upload a caption track (captions.insert): an .srt or .vtt file with timestamps; plain " ..
+      "transcripts are refused, YouTube stopped timing them on 2024-04-12. Costs 400 quota units.",
+    input = S.obj({
+      video_id = S.str("The video"),
+      file = S.str("Path to the .srt or .vtt file"),
+      language = S.str("BCP-47 code of the captions, e.g. vi"),
+      name = S.str("Track name shown to viewers; empty for the default"),
+      draft = S.bool("Upload as a draft, not shown to viewers"),
+      dry_run = DRY_RUN,
+    }, { "video_id", "file", "language" }),
+    handler = function(args)
+      local id, file, language = need_string(args, "video_id"), need_string(args, "file"), need_string(args, "language")
+      local bytes, mime = youtube.caption_file(file)
+      local meta = { snippet = { videoId = id, language = language, name = args.name or "", isDraft = args.draft == true or nil } }
+      if args.dry_run == true then
+        return { dry_run = true, method = "POST", url = youtube.UPLOAD .. "/captions", query = { part = "snippet", uploadType = "multipart" },
+          body = meta, media_type = mime, size = #bytes }
+      end
+      local res = youtube.upload_multipart("/captions", { part = "snippet" }, meta, mime, bytes)
+      local sn = res.snippet or {}
+      return { id = res.id, video_id = sn.videoId or id, language = sn.language or language, name = sn.name, status = sn.status, is_draft = sn.isDraft }
+    end,
+  }
+
+  srv:tool{
+    name = "caption_list",
+    description = "Caption tracks of a video: id, language, name, kind, status, draft. Costs 50 quota units.",
+    input = S.obj({ video_id = S.str("The video") }, { "video_id" }),
+    handler = function(args)
+      local id = need_string(args, "video_id")
+      local data = youtube.call("GET", "/captions", { videoId = id, part = "snippet" })
+      local out = {}
+      for _, item in ipairs(data.items or {}) do
+        local sn = item.snippet or {}
+        out[#out + 1] = { id = item.id, language = sn.language, name = sn.name, kind = sn.trackKind, status = sn.status,
+          is_draft = sn.isDraft, last_updated = sn.lastUpdated }
+      end
+      return { video_id = id, captions = youtube.array(out) }
+    end,
+  }
+
+  srv:tool{
+    name = "caption_delete",
+    description = "Delete a caption track by its id (from caption_list). Needs confirm = true. Costs 50 quota units.",
+    input = S.obj({
+      id = S.str("Caption track id"),
+      confirm = S.bool("Must be true"),
+      dry_run = DRY_RUN,
+    }, { "id" }),
+    handler = function(args)
+      local id = need_string(args, "id")
+      if args.dry_run == true then
+        return { dry_run = true, method = "DELETE", path = "/captions", query = { id = id } }
+      end
+      confirmed(args, "caption_delete")
+      youtube.call("DELETE", "/captions", { id = id })
+      return { deleted = id }
+    end,
   }
 
   srv:tool{

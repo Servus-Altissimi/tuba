@@ -93,15 +93,18 @@ end
 -- call(name, args) -> response, decoded result.
 function H.tools(before_each, after_each)
   local auth = require("tuba.auth")
-  local e, real_token, real_request
+  local e, real_token, real_request, real_dir, dir
   before_each(function()
-    real_token, real_request = auth.access_token, http.request
+    real_token, real_request, real_dir = auth.access_token, http.request, config.dir
     auth.access_token = function() return "tok" end
+    dir = H.tmpdir()
+    H.use_dir(dir)
     e = require("tuba").server():engine()
     H.init(e)
   end)
   after_each(function()
-    auth.access_token, http.request = real_token, real_request
+    auth.access_token, http.request, config.dir = real_token, real_request, real_dir
+    os.execute("rm -rf '" .. dir .. "'")
   end)
   local n = 100
   return function(name, args)

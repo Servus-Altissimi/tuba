@@ -3,16 +3,8 @@ local config = require("tuba.config")
 
 describe("defaults_set and defaults_show", function()
   local call = H.tools(before_each, after_each)
-  local dir, real_dir
-  before_each(function()
-    dir = H.tmpdir()
-    real_dir = config.dir
-    H.use_dir(dir)
-  end)
-  after_each(function()
-    config.dir = real_dir
-    os.execute("rm -rf '" .. dir .. "'")
-  end)
+  local dir
+  before_each(function() dir = config.dir() end)
 
   it("writes the file and reads it back, sending nothing", function()
     local calls = H.fake_http({})

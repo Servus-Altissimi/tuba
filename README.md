@@ -81,6 +81,9 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `video_check` | Lint before uploading: ffprobe (1080p, vertical or square for a Short, under 180 s, audio, first frame not black), title/description/tag limits, hashtag counts, the first 40 title characters the feed shows. `ok = false` exits 1 in the terminal. `upload_video` runs it unless `skip_check`. | 0 |
 | `defaults_show`, `defaults_set` | Read or set one of the profile's upload defaults | 0 |
 | `video_update` | Change any of those fields on an existing video. Fetches the video, overwrites only what you pass, sends the rest back as it was. Tags you pass replace the list; tags you do not pass stay. `dry_run` returns the merged body and the changed fields. | 51 |
+| `video_localize` | Translated title and description, one language as arguments or a JSON file of several; keeps the other languages; sets the default language when the video has none. `upload_video --localizations file.json` does it in the insert. | 51 |
+| `caption_upload` | A caption track from an .srt or .vtt with timestamps; plain transcripts are refused (YouTube stopped timing them on 2024-04-12) | 400 |
+| `caption_list`, `caption_delete` | The tracks of a video; delete one by id behind `confirm` | 50 |
 | `video_delete` | Delete videos by id. Needs `confirm = true`. | 50 each |
 | `thumbnail_set` | Set a custom thumbnail from a .jpg/.png/.gif under 2 MB | 50 |
 | `playlist_add` | Append a video to a playlist | 50 |

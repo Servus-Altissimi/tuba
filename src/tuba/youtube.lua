@@ -277,6 +277,61 @@ function M.set_thumbnail(video_id, path)
   return decode(res.body) or {}
 end
 
+-- random multipart boundary; tests pin it
+function M.BOUNDARY()
+  local t = {}
+  for i = 1, 12 do t[i] = string.format("%02x", math.random(0, 255)) end
+  return "tuba" .. table.concat(t)
+end
+
+-- the multipart/related body of a metadata + media upload: { body, content_type }
+function M.multipart(meta, mime, bytes)
+  local boundary = M.BOUNDARY()
+  local body = table.concat({
+    "--" .. boundary,
+    "Content-Type: application/json; charset=UTF-8",
+    "",
+    json.encode(meta),
+    "--" .. boundary,
+    "Content-Type: " .. mime,
+    "",
+    bytes,
+    "--" .. boundary .. "--",
+    "",
+  }, "\r\n")
+  return { body = body, content_type = "multipart/related; boundary=" .. boundary }
+end
+
+-- one POST to the upload endpoint with metadata and media in one body
+function M.upload_multipart(path, query, meta, mime, bytes)
+  local q = { uploadType = "multipart" }
+  for k, v in pairs(query or {}) do q[k] = v end
+  local part = M.multipart(meta, mime, bytes)
+  local res, err = http.request{
+    method = "POST",
+    url = url_with(M.UPLOAD, path, q),
+    headers = { authorization = bearer(), ["content-type"] = part.content_type },
+    body = part.body,
+  }
+  if not res then error("YouTube request failed: " .. err, 0) end
+  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
+  return decode(res.body) or {}
+end
+
+-- the caption file must carry timing: SubRip or WebVTT
+function M.caption_file(path)
+  local bytes, err = config.read_file(path)
+  if not bytes then error("Cannot read file: " .. err, 0) end
+  local ext = (path:match("%.(%w+)$") or ""):lower()
+  local timed = (ext == "vtt" and bytes:match("^\239?\187?\191?WEBVTT"))
+    or (ext == "srt" and bytes:match("%d%d:%d%d:%d%d[,%.]%d%d%d%s*%-%->%s*%d%d:%d%d:%d%d"))
+  if not timed then
+    error("Caption file must be .srt or .vtt with timestamps; YouTube stopped accepting plain " ..
+      "transcripts on 2024-04-12: " .. path, 0)
+  end
+  return bytes, ext == "vtt" and "text/vtt" or "application/octet-stream"
+end
+
 function M.playlist_item_body(playlist_id, video_id)
   return {
     snippet = {

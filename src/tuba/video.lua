@@ -80,6 +80,33 @@ local function tag_list(v)
   return youtube.array(tags)
 end
 
+-- one localized title/description, validated like the originals
+function M.localization(lang, loc)
+  if type(lang) ~= "string" or not lang:match("^%a%a%a?[%w%-]*$") then
+    fail("localization language must be a BCP-47 code such as de or pt-BR, got " .. tostring(lang))
+  end
+  if type(loc) ~= "table" then fail("localization " .. lang .. " must be an object with title and description") end
+  local out = {}
+  if given(loc.title) ~= nil then out.title = text(loc.title, lang .. " title", M.TITLE_MAX, "characters") end
+  if given(loc.description) ~= nil then
+    out.description = text(loc.description, lang .. " description", M.DESCRIPTION_MAX, "bytes")
+  end
+  if out.title == nil and out.description == nil then fail("localization " .. lang .. " has neither title nor description") end
+  return out
+end
+
+-- { lang = { title, description } } validated, as an object
+function M.localizations(t)
+  if type(t) ~= "table" then fail("localizations must be an object keyed by language") end
+  local out, n = {}, 0
+  for lang, loc in pairs(t) do
+    out[lang] = M.localization(lang, loc)
+    n = n + 1
+  end
+  if n == 0 then fail("localizations is empty") end
+  return youtube.object(out)
+end
+
 -- strip nil and JSON null so "not given" is one thing
 function M.given(args)
   local a = {}
@@ -154,6 +181,11 @@ function M.build(args)
 
   local parts = { "snippet", "status" }
   if body.recordingDetails then parts[#parts + 1] = "recordingDetails" end
+  if a.localizations ~= nil then
+    if not snippet.defaultLanguage then fail("localizations need language (the video's default language)") end
+    body.localizations = M.localizations(a.localizations)
+    parts[#parts + 1] = "localizations"
+  end
 
   local params = { part = table.concat(parts, ",") }
   if a.notify_subscribers ~= nil then
