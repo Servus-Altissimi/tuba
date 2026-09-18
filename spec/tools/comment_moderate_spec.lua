@@ -1,0 +1,23 @@
+local H = require("spec.helper")
+local youtube = require("tuba.youtube")
+
+describe("comment_moderate", function()
+  local call = H.tools(before_each, after_each)
+
+  it("POSTs setModerationStatus with no body", function()
+    local calls = H.fake_http({ { status = 204, headers = {}, body = "" } })
+    local _, out = call("comment_moderate", { comment_id = "c1", status = "rejected" })
+    local req = H.shape(calls[1])
+    assert.equal("POST", req.method)
+    assert.equal(youtube.API .. "/comments/setModerationStatus", req.url)
+    assert.same({ id = "c1", moderationStatus = "rejected" }, req.query)
+    assert.is_nil(req.body)
+    assert.same({ comment_id = "c1", status = "rejected" }, out)
+  end)
+
+  it("dry_run returns the request", function()
+    H.fake_http({})
+    local _, out = call("comment_moderate", { comment_id = "c1", status = "heldForReview", dry_run = true })
+    assert.same({ dry_run = true, method = "POST", path = "/comments/setModerationStatus", query = { id = "c1", moderationStatus = "heldForReview" } }, out)
+  end)
+end)

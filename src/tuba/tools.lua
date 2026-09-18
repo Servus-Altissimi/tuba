@@ -392,6 +392,100 @@ function M.register(srv)
   }
 
   srv:tool{
+    name = "comment_post",
+    description = "Post a top-level comment on a video (commentThreads.insert). Pinning and hearting are not " ..
+      "in the API; do those in Studio. Costs 50 quota units.",
+    input = S.obj({
+      video_id = S.str("The video"),
+      text = S.str("The comment"),
+      dry_run = DRY_RUN,
+    }, { "video_id", "text" }),
+    handler = function(args)
+      local id, text = need_string(args, "video_id"), need_string(args, "text")
+      local body = { snippet = { videoId = id, topLevelComment = { snippet = { textOriginal = text } } } }
+      if args.dry_run == true then
+        return { dry_run = true, method = "POST", path = "/commentThreads", query = { part = "snippet" }, body = body }
+      end
+      local res = youtube.call("POST", "/commentThreads", { part = "snippet" }, body)
+      local top = res.snippet and res.snippet.topLevelComment or {}
+      return { id = res.id, comment_id = top.id, video_id = id, text = top.snippet and top.snippet.textOriginal or text }
+    end,
+  }
+
+  srv:tool{
+    name = "comment_list",
+    description = "Comment threads of a video with their replies, newest first, all pages " ..
+      "(1 quota unit per 100). Pinned and hearted state is not in the API.",
+    input = S.obj({
+      video_id = S.str("The video"),
+      max_results = S.int("Stop after this many threads; default all"),
+    }, { "video_id" }),
+    handler = function(args)
+      local id = need_string(args, "video_id")
+      local out, token = {}, nil
+      local function comment(c)
+        local sn = c.snippet or {}
+        return { id = c.id, author = sn.authorDisplayName, author_channel_id = sn.authorChannelId and sn.authorChannelId.value,
+          text = sn.textOriginal or sn.textDisplay, likes = sn.likeCount, published_at = sn.publishedAt, updated_at = sn.updatedAt }
+      end
+      repeat
+        local data = youtube.call("GET", "/commentThreads", {
+          videoId = id, part = "snippet,replies", maxResults = 100, textFormat = "plainText", order = "time", pageToken = token,
+        })
+        for _, t in ipairs(data.items or {}) do
+          local sn = t.snippet or {}
+          local row = comment(sn.topLevelComment or {})
+          row.thread_id, row.reply_count, row.replies = t.id, sn.totalReplyCount, youtube.array({})
+          for _, r in ipairs(t.replies and t.replies.comments or {}) do row.replies[#row.replies + 1] = comment(r) end
+          out[#out + 1] = row
+          if args.max_results and #out >= args.max_results then break end
+        end
+        token = data.nextPageToken
+      until not token or (args.max_results and #out >= args.max_results)
+      return { video_id = id, comments = youtube.array(out) }
+    end,
+  }
+
+  srv:tool{
+    name = "comment_reply",
+    description = "Reply to a comment (comments.insert with parentId). Costs 50 quota units.",
+    input = S.obj({
+      comment_id = S.str("The comment to reply to (its id from comment_list)"),
+      text = S.str("The reply"),
+      dry_run = DRY_RUN,
+    }, { "comment_id", "text" }),
+    handler = function(args)
+      local parent, text = need_string(args, "comment_id"), need_string(args, "text")
+      local body = { snippet = { parentId = parent, textOriginal = text } }
+      if args.dry_run == true then
+        return { dry_run = true, method = "POST", path = "/comments", query = { part = "snippet" }, body = body }
+      end
+      local res = youtube.call("POST", "/comments", { part = "snippet" }, body)
+      return { id = res.id, parent_id = parent, text = res.snippet and res.snippet.textOriginal or text }
+    end,
+  }
+
+  srv:tool{
+    name = "comment_moderate",
+    description = "Set a comment's moderation status on your own video: published, heldForReview or rejected " ..
+      "(comments.setModerationStatus). Costs 50 quota units.",
+    input = S.obj({
+      comment_id = S.str("The comment"),
+      status = S.enum({ "published", "heldForReview", "rejected" }, "New status"),
+      dry_run = DRY_RUN,
+    }, { "comment_id", "status" }),
+    handler = function(args)
+      local id, status = need_string(args, "comment_id"), need_string(args, "status")
+      local query = { id = id, moderationStatus = status }
+      if args.dry_run == true then
+        return { dry_run = true, method = "POST", path = "/comments/setModerationStatus", query = query }
+      end
+      youtube.call("POST", "/comments/setModerationStatus", query)
+      return { comment_id = id, status = status }
+    end,
+  }
+
+  srv:tool{
     name = "video_delete",
     description = "Delete videos, permanently. Needs confirm = true. Costs 50 quota units per video.",
     input = S.obj({

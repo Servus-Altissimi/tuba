@@ -84,6 +84,9 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `video_localize` | Translated title and description, one language as arguments or a JSON file of several; keeps the other languages; sets the default language when the video has none. `upload_video --localizations file.json` does it in the insert. | 51 |
 | `caption_upload` | A caption track from an .srt or .vtt with timestamps; plain transcripts are refused (YouTube stopped timing them on 2024-04-12) | 400 |
 | `caption_list`, `caption_delete` | The tracks of a video; delete one by id behind `confirm` | 50 |
+| `comment_post`, `comment_reply` | A top-level comment on a video; a reply to a comment | 50 |
+| `comment_list` | Threads with replies, newest first, all pages | 1 per 100 |
+| `comment_moderate` | published, heldForReview or rejected on a comment under your video | 50 |
 | `video_delete` | Delete videos by id. Needs `confirm = true`. | 50 each |
 | `thumbnail_set` | Set a custom thumbnail from a .jpg/.png/.gif under 2 MB | 50 |
 | `playlist_add` | Append a video to a playlist | 50 |
