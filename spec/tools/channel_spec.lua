@@ -12,7 +12,8 @@ describe("channel", function()
       contentDetails = { relatedPlaylists = { uploads = "UU1", likes = "" } },
       status = { privacyStatus = "public" },
     } } }) })
-    local r, out = call("channel")
+    local r, out, units = call("channel")
+    assert.equal(1, units)
     assert.is_nil(r.result.isError)
     assert.equal(1, #calls)
     local req = H.shape(calls[1])

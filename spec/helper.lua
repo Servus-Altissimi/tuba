@@ -25,11 +25,18 @@ function H.init(session)
   return r[1].result
 end
 
+-- response, decoded result (its quota_units lifted out), quota units
 function H.call(session, id, name, args)
   local r = H.rpc(session, { jsonrpc = "2.0", id = id, method = "tools/call",
     params = { name = name, arguments = args } })[1]
   local text = r.result and r.result.content[1].text
-  return r, text and json.decode(text) or text
+  local out = text and json.decode(text) or text
+  local units
+  if type(out) == "table" then
+    units = out.quota_units
+    out.quota_units = nil
+  end
+  return r, out, units
 end
 
 function H.tmpfile(content, suffix)

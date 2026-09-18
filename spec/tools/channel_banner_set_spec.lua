@@ -13,7 +13,8 @@ describe("channel_banner_set", function()
       H.json_response(200, { items = { { id = "UC1", brandingSettings = { channel = { title = "T" } } } } }),
       function(req) return H.json_response(200, H.shape(req).body) end,
     })
-    local r, out = call("channel_banner_set", { file = img })
+    local r, out, units = call("channel_banner_set", { file = img })
+    assert.equal(101, units)
     assert.is_nil(r.result.isError)
     local up, get, put = H.shape(calls[1]), H.shape(calls[2]), H.shape(calls[3])
     assert.equal("POST", up.method)

@@ -30,7 +30,8 @@ describe("bootstrap", function()
       H.json_response(200, { id = "PL1", snippet = { title = "Dubs" }, status = { privacyStatus = "public" } }),
       H.json_response(200, { id = "PL2", snippet = { title = "Drafts" }, status = { privacyStatus = "unlisted" } }),
     })
-    local r, out = call("bootstrap", { file = file })
+    local r, out, units = call("bootstrap", { file = file })
+    assert.equal(151, units)
     assert.is_nil(r.result.isError)
     assert.equal(4, #calls)
     assert.same({ title = "P", description = "Lua talks in Vietnamese", keywords = '"lua talks" vietnamese', country = "VN", defaultLanguage = "vi" },

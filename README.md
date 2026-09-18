@@ -111,6 +111,8 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `whoami` | Token status, the profile and its directory, the channel | 1 |
 | `authorize` | The OAuth login for the profile, from inside the MCP client | 0 |
 | `profiles` | Every profile with its channel and token state | 1 each |
+| `ledger` | What the profile sent: one line per write with time, tool, id, title, quota units and a hash of the arguments; `all` adds the reads that cost quota | 0 |
+| `quota` | Today's quota use summed from the ledger over the Pacific-time day YouTube resets on | 0 |
 
 Only fields you pass are sent. `privacy` is required on upload so nothing
 goes public by accident. `publish_at` needs `privacy = private`.
@@ -118,7 +120,11 @@ goes public by accident. `publish_at` needs `privacy = private`.
 takes `dry_run`; every delete takes `confirm`.
 
 Quota is the YouTube Data API's, 10,000 units a day for a fresh project.
-Analytics queries do not count against it. Analytics days are Pacific time
+Analytics queries do not count against it. Every result carries
+`quota_units`, what that call cost; every call that cost quota or changed
+something is appended to `<profile>/ledger.jsonl` (writes with id, title and
+an FNV-1a 64 hash of the canonical JSON of the arguments), and `quota` sums
+the current Pacific day from it. A dry run costs nothing and is not recorded. Analytics days are Pacific time
 and the data lags two to three days; every analytics result carries that
 note. `engagedViews` is YouTube's "stayed to watch past the initial seconds";
 `stayed_ratio` divides it by views.

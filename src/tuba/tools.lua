@@ -8,6 +8,7 @@ local video = require("tuba.video")
 local defaults = require("tuba.defaults")
 local check = require("tuba.check")
 local analytics = require("tuba.analytics")
+local ledger = require("tuba.ledger")
 
 local S = mcp.schema
 local M = {}
@@ -17,8 +18,21 @@ local function fail(msg) error(msg, 0) end
 local PROFILE = S.str("Profile: the directory under ~/.config/tuba holding this channel's credentials; " ..
   "default $TUBA_PROFILE, else \"default\"")
 
--- Every handler runs with config.current set to its profile argument.
-local function with_profile(handler)
+local SKIP_HASH = { profile = true, dry_run = true, confirm = true }
+
+-- what a write tool's ledger line says about the thing it touched
+local function record(t, args, res)
+  if t.record then return t.record(args, res) end
+  local id = res.id or args.video_id or args.id or args.comment_id or args.playlist_id
+  local title = res.title or args.title or (type(res.video) == "table" and res.video.title) or nil
+  return { id = id, title = title }
+end
+
+-- Every handler runs with config.current set to its profile argument, its
+-- quota units counted onto the result, and, for a write that was sent, one
+-- line appended to the profile's ledger.
+local function wrap(t)
+  local handler = t.handler
   return function(args, ctx)
     local profile = args.profile
     if profile == nil or profile == json.null then
@@ -28,7 +42,26 @@ local function with_profile(handler)
     end
     local prev = config.current
     config.current = profile
+    youtube.spent = 0
     local ok, res = pcall(handler, args, ctx)
+    local units = youtube.spent
+    if ok and type(res) == "table" then
+      res.quota_units = units
+      local sent = res.dry_run ~= true and args.dry_run ~= true
+      if sent and (t.write or units > 0) then
+        local entry = { profile = config.profile(), tool = t.name, kind = t.write and "write" or "read", quota_units = units }
+        if t.write then
+          local what = record(t, args, res)
+          entry.id, entry.title = what.id, what.title
+          local hashed = {}
+          for k, v in pairs(args) do
+            if not SKIP_HASH[k] then hashed[k] = v end
+          end
+          entry.body_hash = ledger.fnv1a(ledger.canonical(hashed))
+        end
+        ledger.append(entry)
+      end
+    end
     config.current = prev
     if not ok then error(res, 0) end
     return res
@@ -268,6 +301,7 @@ end
 function M.register(srv)
   srv:tool{
     name = "upload_video",
+    write = true,
     description = "Upload a video to the authorized YouTube channel with its metadata. " ..
       "Sends exactly the fields given plus the profile's defaults.json under them; nothing else. " ..
       "Costs 1600 quota units. Use dry_run to see the request first and which fields came from defaults.",
@@ -317,6 +351,7 @@ function M.register(srv)
 
   srv:tool{
     name = "video_update",
+    write = true,
     description = "Change a video's metadata: fetches its snippet and status, overwrites only the fields " ..
       "given, sends the rest back unchanged. Tags given replace the list; tags not given stay as they were. " ..
       "Costs 51 quota units. dry_run returns the merged body and the changed fields.",
@@ -326,6 +361,7 @@ function M.register(srv)
 
   srv:tool{
     name = "video_localize",
+    write = true,
     description = "Translated title and description for a video (videos.update part=localizations). One language " ..
       "as arguments, or a JSON file {\"de\": {\"title\": ..., \"description\": ...}, ...}. Existing localizations " ..
       "stay; the given languages replace theirs. Sets the video's default language when it has none. Costs 51 quota units.",
@@ -385,6 +421,7 @@ function M.register(srv)
 
   srv:tool{
     name = "caption_upload",
+    write = true,
     description = "Upload a caption track (captions.insert): an .srt or .vtt file with timestamps; plain " ..
       "transcripts are refused, YouTube stopped timing them on 2024-04-12. Costs 400 quota units.",
     input = S.obj({
@@ -428,6 +465,7 @@ function M.register(srv)
 
   srv:tool{
     name = "caption_delete",
+    write = true,
     description = "Delete a caption track by its id (from caption_list). Needs confirm = true. Costs 50 quota units.",
     input = S.obj({
       id = S.str("Caption track id"),
@@ -447,6 +485,7 @@ function M.register(srv)
 
   srv:tool{
     name = "comment_post",
+    write = true,
     description = "Post a top-level comment on a video (commentThreads.insert). Pinning and hearting are not " ..
       "in the API; do those in Studio. Costs 50 quota units.",
     input = S.obj({
@@ -502,6 +541,7 @@ function M.register(srv)
 
   srv:tool{
     name = "comment_reply",
+    write = true,
     description = "Reply to a comment (comments.insert with parentId). Costs 50 quota units.",
     input = S.obj({
       comment_id = S.str("The comment to reply to (its id from comment_list)"),
@@ -521,6 +561,7 @@ function M.register(srv)
 
   srv:tool{
     name = "comment_moderate",
+    write = true,
     description = "Set a comment's moderation status on your own video: published, heldForReview or rejected " ..
       "(comments.setModerationStatus). Costs 50 quota units.",
     input = S.obj({
@@ -541,6 +582,7 @@ function M.register(srv)
 
   srv:tool{
     name = "channel_update",
+    write = true,
     description = "Change the channel's description, keywords, country or default language " ..
       "(channels.update part=brandingSettings): fetches the settings, overwrites only what is given, " ..
       "sends the rest back unchanged. Costs 51 quota units.",
@@ -558,6 +600,7 @@ function M.register(srv)
 
   srv:tool{
     name = "channel_banner_set",
+    write = true,
     description = "Upload a channel banner (channelBanners.insert, a .jpg or .png of at least 2048x1152 under " ..
       "6 MB) and point the channel at it (channels.update). Costs 100 quota units.",
     input = S.obj({
@@ -581,6 +624,7 @@ function M.register(srv)
 
   srv:tool{
     name = "playlist_create",
+    write = true,
     description = "Create a playlist (playlists.insert). Costs 50 quota units.",
     input = S.obj({
       title = S.str("Playlist title"),
@@ -595,6 +639,7 @@ function M.register(srv)
 
   srv:tool{
     name = "bootstrap",
+    write = true,
     description = "A fresh channel to ready in one call: log in if the profile has no token, channel_update from " ..
       "the JSON's channel object, create its playlists, write its defaults as defaults.json (a playlist_id that " ..
       "names one of the new playlists by title becomes its id). File: {\"channel\": {description, keywords, country, " ..
@@ -650,6 +695,8 @@ function M.register(srv)
 
   srv:tool{
     name = "video_delete",
+    write = true,
+    record = function(args, res) return { id = table.concat(res.deleted or {}, ",") } end,
     description = "Delete videos, permanently. Needs confirm = true. Costs 50 quota units per video.",
     input = S.obj({
       ids = S.arr(S.str(), "Ids of the videos to delete"),
@@ -678,6 +725,7 @@ function M.register(srv)
 
   srv:tool{
     name = "thumbnail_set",
+    write = true,
     description = "Set a video's custom thumbnail from a .jpg/.png/.gif under 2 MB. Costs 50 quota units.",
     input = S.obj({
       video_id = S.str("Id of the video"),
@@ -697,6 +745,7 @@ function M.register(srv)
 
   srv:tool{
     name = "playlist_add",
+    write = true,
     description = "Add a video to the end of a playlist. Costs 50 quota units.",
     input = S.obj({
       playlist_id = S.str("Id of the playlist"),
@@ -718,6 +767,7 @@ function M.register(srv)
 
   srv:tool{
     name = "playlist_item_delete",
+    write = true,
     description = "Remove an item from a playlist by its playlist item id (from playlist_items), " ..
       "not the video id. Needs confirm = true. Costs 50 quota units.",
     input = S.obj({
@@ -816,9 +866,7 @@ function M.register(srv)
             channel_id = sn.channelId, published_at = sn.publishedAt, description = sn.description }
         end
       end
-      local quota = 100
       if args.stats == true and #ids > 0 then
-        quota = quota + 1
         local by_id = {}
         for _, v in ipairs(youtube.videos(ids, "contentDetails,statistics")) do by_id[v.id] = v end
         for _, row in ipairs(out) do
@@ -830,7 +878,7 @@ function M.register(srv)
           end
         end
       end
-      return { q = q, total = data.pageInfo and data.pageInfo.totalResults, results = youtube.array(out), quota_units = quota }
+      return { q = q, total = data.pageInfo and data.pageInfo.totalResults, results = youtube.array(out) }
     end,
   }
 
@@ -983,10 +1031,34 @@ function M.register(srv)
     end,
   }
 
+  srv:tool{
+    name = "ledger",
+    description = "What this profile sent: one line per write (time, tool, id, title, quota units, a hash of the " ..
+      "arguments), newest last. all = true includes the reads that cost quota.",
+    input = S.obj({
+      since = S.str("Only entries from this day (YYYY-MM-DD) or time (RFC 3339 UTC) on"),
+      all = S.bool("Include reads"),
+    }),
+    handler = function(args)
+      return { profile = config.profile(), path = config.ledger_path(),
+        entries = youtube.array(ledger.read({ since = args.since, all = args.all == true })) }
+    end,
+  }
+
+  srv:tool{
+    name = "quota",
+    description = "Today's Data API quota use for the profile, summed from its ledger over the Pacific-time day " ..
+      "YouTube resets on, against the 10,000 unit daily budget.",
+    input = S.obj({}),
+    handler = function()
+      return ledger.quota()
+    end,
+  }
+
   for _, name in ipairs(srv.registry.tool_order) do
     local t = srv.registry.tools[name]
     t.input.properties.profile = PROFILE
-    t.handler = with_profile(t.handler)
+    t.handler = wrap(t)
   end
   return srv
 end

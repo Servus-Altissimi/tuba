@@ -34,7 +34,8 @@ describe("video_update", function()
       H.json_response(200, { items = { item } }),
       function(req) return H.json_response(200, H.shape(req).body) end,
     })
-    local r, out = call("video_update", { video_id = "v1", title = "New title", privacy = "public" })
+    local r, out, units = call("video_update", { video_id = "v1", title = "New title", privacy = "public" })
+    assert.equal(51, units)
     assert.is_nil(r.result.isError)
     assert.equal(2, #calls)
     local get, put = H.shape(calls[1]), H.shape(calls[2])

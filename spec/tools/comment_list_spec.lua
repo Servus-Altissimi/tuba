@@ -21,7 +21,8 @@ describe("comment_list", function()
       H.json_response(200, { items = { thread(1, { { id = "r1", snippet = { authorDisplayName = "B", textOriginal = "reply", likeCount = 0, publishedAt = "2026-09-12T00:00:00Z" } } }) }, nextPageToken = "P2" }),
       H.json_response(200, { items = { thread(2) } }),
     })
-    local _, out = call("comment_list", { video_id = "v1" })
+    local _, out, units = call("comment_list", { video_id = "v1" })
+    assert.equal(2, units)
     assert.equal(2, #calls)
     local first = H.shape(calls[1])
     assert.equal("GET", first.method)

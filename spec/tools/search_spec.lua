@@ -11,7 +11,7 @@ describe("search", function()
 
   it("GETs search.list with the given filters and marks the cost", function()
     local calls = H.fake_http({ H.json_response(200, { pageInfo = { totalResults = 1234 }, items = { hit("a", "A"), { id = { kind = "youtube#channel", channelId = "x" } } } }) })
-    local r, out = call("search", { q = "lua talks music", published_after = "2026-09-11", duration = "short", order = "viewCount", max = 10 })
+    local r, out, units = call("search", { q = "lua talks music", published_after = "2026-09-11", duration = "short", order = "viewCount", max = 10 })
     assert.is_nil(r.result.isError)
     local req = H.shape(calls[1])
     assert.equal("GET", req.method)
@@ -19,7 +19,8 @@ describe("search", function()
     assert.same({ part = "snippet", type = "video", q = "lua talks music", publishedAfter = "2026-09-11T00:00:00Z",
       videoDuration = "short", order = "viewCount", maxResults = "10" }, req.query)
     assert.is_nil(req.body)
-    assert.same({ q = "lua talks music", total = 1234, quota_units = 100, results = {
+    assert.equal(100, units)
+    assert.same({ q = "lua talks music", total = 1234, results = {
       { id = "a", url = "https://youtu.be/a", title = "A", channel = "Ch", channel_id = "UC9", published_at = "2026-09-15T10:00:00Z", description = "d" },
     } }, out)
   end)
@@ -30,11 +31,11 @@ describe("search", function()
       H.json_response(200, { items = { { id = "b", statistics = { viewCount = "7", likeCount = "1" }, contentDetails = { duration = "PT30S" } },
         { id = "a", statistics = { viewCount = "99" }, contentDetails = { duration = "PT1M" } } } }),
     })
-    local _, out = call("search", { q = "x", stats = true })
+    local _, out, units = call("search", { q = "x", stats = true })
     assert.equal(2, #calls)
     assert.same({ id = "a,b", part = "contentDetails,statistics" }, H.shape(calls[2]).query)
     assert.equal("25", H.shape(calls[1]).query.maxResults)
-    assert.equal(101, out.quota_units)
+    assert.equal(101, units)
     assert.equal(99, out.results[1].views)
     assert.equal("PT1M", out.results[1].duration)
     assert.equal(1, out.results[2].likes)

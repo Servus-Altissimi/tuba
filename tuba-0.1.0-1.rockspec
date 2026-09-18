@@ -24,6 +24,7 @@ build = {
     ["tuba.config"] = "src/tuba/config.lua",
     ["tuba.defaults"] = "src/tuba/defaults.lua",
     ["tuba.http"] = "src/tuba/http.lua",
+    ["tuba.ledger"] = "src/tuba/ledger.lua",
     ["tuba.tools"] = "src/tuba/tools.lua",
     ["tuba.video"] = "src/tuba/video.lua",
     ["tuba.youtube"] = "src/tuba/youtube.lua",

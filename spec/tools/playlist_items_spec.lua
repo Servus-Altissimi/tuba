@@ -18,7 +18,8 @@ describe("playlist_items", function()
       H.json_response(200, { items = { item(1, "va"), item(2, "vb") }, nextPageToken = "P2" }),
       H.json_response(200, { items = { item(3, "vc") } }),
     })
-    local _, out = call("playlist_items", { playlist_id = "PL1" })
+    local _, out, units = call("playlist_items", { playlist_id = "PL1" })
+    assert.equal(2, units)
     assert.equal(2, #calls)
     local first = H.shape(calls[1])
     assert.equal("GET", first.method)
@@ -37,7 +38,7 @@ describe("playlist_items", function()
   it("returns an empty array for an empty playlist", function()
     H.fake_http({ H.json_response(200, { items = {} }) })
     local r, out = call("playlist_items", { playlist_id = "PL1" })
-    assert.equal('{"items":[]}', r.result.content[1].text)
+    assert.truthy(r.result.content[1].text:find('"items":[]', 1, true))
     assert.same({ items = {} }, out)
   end)
 

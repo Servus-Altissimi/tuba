@@ -19,7 +19,8 @@ describe("video_delete", function()
       { status = 204, headers = {}, body = "" },
       { status = 204, headers = {}, body = "" },
     })
-    local r, out = call("video_delete", { ids = { "v1", "v2" }, confirm = true })
+    local r, out, units = call("video_delete", { ids = { "v1", "v2" }, confirm = true })
+    assert.equal(100, units)
     assert.is_nil(r.result.isError)
     assert.equal(2, #calls)
     for i, id in ipairs({ "v1", "v2" }) do

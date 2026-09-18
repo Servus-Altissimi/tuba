@@ -17,7 +17,8 @@ describe("video_localize", function()
       H.json_response(200, { items = { fetched() } }),
       function(req) return H.json_response(200, H.shape(req).body) end,
     })
-    local r, out = call("video_localize", { video_id = "v1", language = "fr", title = "Titre", description = "Desc" })
+    local r, out, units = call("video_localize", { video_id = "v1", language = "fr", title = "Titre", description = "Desc" })
+    assert.equal(51, units)
     assert.is_nil(r.result.isError)
     local get, put = H.shape(calls[1]), H.shape(calls[2])
     assert.equal("GET", get.method)

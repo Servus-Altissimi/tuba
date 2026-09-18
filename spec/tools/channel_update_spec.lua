@@ -16,7 +16,8 @@ describe("channel_update", function()
       H.json_response(200, { items = { fetched() } }),
       function(req) return H.json_response(200, H.shape(req).body) end,
     })
-    local r, out = call("channel_update", { description = "New", country = "VN", language = "vi" })
+    local r, out, units = call("channel_update", { description = "New", country = "VN", language = "vi" })
+    assert.equal(51, units)
     assert.is_nil(r.result.isError)
     local get, put = H.shape(calls[1]), H.shape(calls[2])
     assert.equal("GET", get.method)

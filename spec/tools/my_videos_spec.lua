@@ -16,7 +16,8 @@ describe("my_videos", function()
         { id = "v2", snippet = { title = "new" }, statistics = { viewCount = "2" } },
       } }),
     })
-    local r, out = call("my_videos")
+    local r, out, units = call("my_videos")
+    assert.equal(3, units)
     assert.is_nil(r.result.isError)
     assert.equal(3, #calls)
     local channel, items, videos = H.shape(calls[1]), H.shape(calls[2]), H.shape(calls[3])

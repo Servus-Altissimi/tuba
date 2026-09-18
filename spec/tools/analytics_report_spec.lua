@@ -12,10 +12,11 @@ describe("analytics_report", function()
       },
       rows = { { "2026-09-01", 12 }, { "2026-09-02", 30 } },
     }) })
-    local r, out = call("analytics_report", {
+    local r, out, units = call("analytics_report", {
       start_date = "2026-09-01", end_date = "2026-09-02", metrics = "views,estimatedMinutesWatched",
       dimensions = "day", filters = "video==v1;country==US", sort = "-views", max_results = 5,
     })
+    assert.equal(0, units)
     assert.is_nil(r.result.isError)
     assert.equal(1, #calls)
     local req = H.shape(calls[1])

@@ -43,7 +43,7 @@ describe("MCP tools", function()
       "channel_update", "channel_banner_set", "playlist_create", "bootstrap", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
       "channel", "video_list", "playlist_items", "my_videos", "search", "video_categories", "languages", "analytics_report",
       "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "analytics_shorts", "whoami",
-      "authorize", "profiles",
+      "authorize", "profiles", "ledger", "quota",
     }, names)
     for _, t in ipairs(r.tools) do
       assert.equal("string", t.inputSchema.properties.profile.type, t.name .. " takes --profile")

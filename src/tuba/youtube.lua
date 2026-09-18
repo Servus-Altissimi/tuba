@@ -45,6 +45,31 @@ local function bearer()
   return "Bearer " .. auth.access_token()
 end
 
+-- Data API quota units of one request, from its method and URL
+M.spent = 0
+function M.cost(method, url)
+  if url:find(M.ANALYTICS, 1, true) == 1 then return 0 end
+  if url:find(M.UPLOAD, 1, true) == 1 then
+    -- the resumable session: the POST that opens it is the upload; its PUTs are free
+    if url:find("/videos", #M.UPLOAD + 1, true) == #M.UPLOAD + 1 then return method == "POST" and 1600 or 0 end
+    if url:find("/captions", #M.UPLOAD + 1, true) == #M.UPLOAD + 1 then return 400 end
+    return 50
+  end
+  if url:find(M.API, 1, true) ~= 1 then return 0 end
+  local path = url:sub(#M.API + 1):match("^([^?]*)")
+  if method == "GET" then
+    if path == "/search" then return 100 end
+    if path == "/captions" then return 50 end
+    return 1
+  end
+  return 50
+end
+
+local function request(req)
+  M.spent = M.spent + M.cost(req.method or "GET", req.url)
+  return http.request(req)
+end
+
 local function url_with(base, path, query)
   local qs = query and http.encode_query(query) or ""
   return base .. path .. (qs ~= "" and ("?" .. qs) or "")
@@ -52,7 +77,7 @@ end
 
 -- path is relative to the Data API, or a full URL (the Analytics API)
 function M.call(method, path, query, body)
-  local res, err = http.request{
+  local res, err = request{
     method = method,
     url = url_with(path:match("^https?://") and "" or M.API, path, query),
     headers = {
@@ -170,14 +195,14 @@ local function put_bytes(session, path, offset, size)
     -- server has every byte but has not finalized yet: ask again
     headers["content-length"] = "0"
     headers["content-range"] = "bytes */" .. size
-    return http.request{ method = "PUT", url = session, headers = headers }
+    return request{ method = "PUT", url = session, headers = headers }
   end
   headers["content-type"] = "video/*"
   headers["content-length"] = tostring(size - offset)
   if offset > 0 then
     headers["content-range"] = ("bytes %d-%d/%d"):format(offset, size - 1, size)
   end
-  return http.request{
+  return request{
     method = "PUT", url = session, headers = headers,
     source = file_source(path, offset, size),
   }
@@ -185,7 +210,7 @@ end
 
 -- ask the session how much it has; nil means "start over"
 local function uploaded_offset(session, size)
-  local res, err = http.request{
+  local res, err = request{
     method = "PUT", url = session,
     headers = {
       authorization = bearer(),
@@ -209,7 +234,7 @@ function M.upload_video(body, params, path)
   if not size then error("Cannot read file: " .. err, 0) end
   local query = { uploadType = "resumable" }
   for k, v in pairs(params) do query[k] = v end
-  local res, rerr = http.request{
+  local res, rerr = request{
     method = "POST",
     url = url_with(M.UPLOAD, "/videos", query),
     headers = {
@@ -273,7 +298,7 @@ end
 
 function M.set_thumbnail(video_id, path)
   local req = M.thumbnail_request(video_id, path)
-  local res, rerr = http.request{
+  local res, rerr = request{
     method = "POST",
     url = req.url,
     headers = { authorization = bearer(), ["content-type"] = req.mime },
@@ -314,7 +339,7 @@ function M.upload_multipart(path, query, meta, mime, bytes)
   local q = { uploadType = "multipart" }
   for k, v in pairs(query or {}) do q[k] = v end
   local part = M.multipart(meta, mime, bytes)
-  local res, err = http.request{
+  local res, err = request{
     method = "POST",
     url = url_with(M.UPLOAD, path, q),
     headers = { authorization = bearer(), ["content-type"] = part.content_type },
@@ -329,7 +354,7 @@ end
 function M.upload_media(path, query, mime, bytes)
   local q = { uploadType = "media" }
   for k, v in pairs(query or {}) do q[k] = v end
-  local res, err = http.request{
+  local res, err = request{
     method = "POST",
     url = url_with(M.UPLOAD, path, q),
     headers = { authorization = bearer(), ["content-type"] = mime },

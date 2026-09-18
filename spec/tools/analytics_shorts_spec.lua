@@ -23,7 +23,8 @@ describe("analytics_shorts", function()
         rows = { { "SHORTS", 90 }, { "YT_SEARCH", 30 } },
       }),
     })
-    local r, out = call("analytics_shorts", { video_id = "v1", days = 3 })
+    local r, out, units = call("analytics_shorts", { video_id = "v1", days = 3 })
+    assert.equal(0, units)
     assert.is_nil(r.result.isError)
     assert.equal(2, #calls)
     local daily, traffic = H.shape(calls[1]), H.shape(calls[2])
