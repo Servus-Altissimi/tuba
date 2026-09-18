@@ -148,6 +148,18 @@ bin/tuba whoami
 bin/tuba tools
 ```
 
+## Not in the Data API
+
+Studio or the app only, as of 2026-09: Collabs (tagging co-channels), the
+related-video link on a Short, replying to a comment with a Short, pinning
+or hearting comments, the auto-dubbing toggle and dubbed audio tracks, Hype,
+Community posts, reading back the altered-content label (`video_list` never
+gets `containsSyntheticMedia` back; `upload_video` reports what it sent),
+trending sounds from the sound library, and a traffic-source breakdown of
+SHORTS (`insightTrafficSourceDetail` covers search, channels, sounds and the
+rest, not the feed). Everything else on a channel the API can do and a tool
+above does.
+
 ## Development
 
 ```sh
@@ -155,6 +167,9 @@ luarocks --lua-version 5.4 --tree .rocks install busted
 scripts/test.sh
 ```
 
-Tests never touch the network; `tuba.http.request` is the one seam.
+Tests never touch the network; `tuba.http.request` is the one seam. The
+lint spec makes one-second clips with ffmpeg and skips when it is missing.
+Every tool has a spec under `spec/tools/` that asserts the request it sends
+field by field and the quota it costs.
 
 MIT.
