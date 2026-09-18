@@ -62,8 +62,7 @@ end
 
 function M.save_token(tok, path)
   path = path or config.token_path()
-  assert(config.write_file(path, json.encode(tok, { indent = true })))
-  config.chmod600(path)
+  assert(config.write_private(path, json.encode(tok, { indent = true })))
   return path
 end
 
@@ -79,8 +78,7 @@ function M.prepare_profile()
   if config.exists(secret) then return dir end
   local from = config.base() .. "/" .. config.DEFAULT_PROFILE .. "/client_secret.json"
   if from ~= secret and config.exists(from) then
-    assert(config.write_file(secret, assert(config.read_file(from))))
-    config.chmod600(secret)
+    assert(config.write_private(secret, assert(config.read_file(from))))
   end
   return dir
 end
@@ -172,9 +170,10 @@ function M.parse_callback(request_line)
 end
 
 local function random_state()
-  local t = {}
-  for i = 1, 16 do t[i] = string.format("%02x", math.random(0, 255)) end
-  return table.concat(t)
+  local f = assert(io.open("/dev/urandom", "rb"))
+  local bytes = f:read(16)
+  f:close()
+  return (bytes:gsub(".", function(c) return ("%02x"):format(c:byte()) end))
 end
 
 local function respond(client, status, text)
@@ -194,7 +193,6 @@ function M.login(opts)
   local server = assert(socket.bind("127.0.0.1", 0))
   local _, port = server:getsockname()
   local redirect_uri = "http://127.0.0.1:" .. port
-  math.randomseed(M.NOW() + port)
   local state = random_state()
   local url = M.auth_url(secret, redirect_uri, state)
 

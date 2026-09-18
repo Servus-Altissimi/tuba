@@ -117,6 +117,16 @@ function M.write_file(path, s)
   return true
 end
 
+-- for tokens and secrets: nobody else can read it, not even while it is written
+function M.write_private(path, s)
+  local f, err = io.open(path, "wb")
+  if not f then return nil, err end
+  M.chmod600(path)
+  f:write(s)
+  f:close()
+  return true
+end
+
 function M.append_file(path, s)
   local f, err = io.open(path, "ab")
   if not f then return nil, err end
