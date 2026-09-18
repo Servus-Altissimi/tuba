@@ -16,9 +16,7 @@ M.LOGIN_TIMEOUT = 300
 
 local NOT_AUTHORIZED = "Not authorized. Run `tuba auth` (or the authorize tool) first."
 
-local function shell_quote(s)
-  return "'" .. (tostring(s):gsub("'", "'\\''")) .. "'"
-end
+local shell_quote = config.shell_quote
 
 -- best effort, detached so a freshly started browser does not block us;
 -- returns true when a launcher exists
@@ -65,8 +63,26 @@ end
 function M.save_token(tok, path)
   path = path or config.token_path()
   assert(config.write_file(path, json.encode(tok, { indent = true })))
-  os.execute("chmod 600 " .. shell_quote(path) .. " 2>/dev/null")
+  config.chmod600(path)
   return path
+end
+
+-- Make the current profile directory usable for a login: create it, and when
+-- it has no OAuth client yet, copy the default profile's (one Google Cloud
+-- client serves every channel of the account).
+function M.prepare_profile()
+  local dir = config.dir()
+  if not config.is_dir(dir) and not config.mkdir(dir) then
+    error("Cannot create " .. dir, 0)
+  end
+  local secret = config.client_secret_path()
+  if config.exists(secret) then return dir end
+  local from = config.base() .. "/" .. config.DEFAULT_PROFILE .. "/client_secret.json"
+  if from ~= secret and config.exists(from) then
+    assert(config.write_file(secret, assert(config.read_file(from))))
+    config.chmod600(secret)
+  end
+  return dir
 end
 
 function M.auth_url(secret, redirect_uri, state)
@@ -173,6 +189,7 @@ end
 -- opts.timeout seconds pass. Returns the saved token table.
 function M.login(opts)
   opts = opts or {}
+  M.prepare_profile()
   local secret = M.load_secret()
   local server = assert(socket.bind("127.0.0.1", 0))
   local _, port = server:getsockname()
@@ -218,10 +235,12 @@ end
 function M.status()
   local tok = M.load_token()
   if not tok then
-    return { authorized = false, dir = config.dir(), token_path = config.token_path(), hint = NOT_AUTHORIZED }
+    return { authorized = false, profile = config.profile(), dir = config.dir(),
+      token_path = config.token_path(), hint = NOT_AUTHORIZED }
   end
   return {
     authorized = true,
+    profile = config.profile(),
     dir = config.dir(),
     token_path = config.token_path(),
     scope = tok.scope,

@@ -49,7 +49,7 @@ describe("cli", function()
         assert.truthy(out:find(flag, 1, true), name .. " " .. flag)
       end
     end
-    assert.equal(19, n)
+    assert.equal(20, n)
   end)
 
   it("fails on unknown commands", function()
@@ -81,6 +81,6 @@ describe("cli", function()
     local code, out = run({ "auth" })
     auth.login, youtube.my_channel = real_login, real_channel
     assert.equal(0, code)
-    assert.equal("Authorized as Me (UC1)\n", out)
+    assert.equal("Authorized default as Me (UC1)\n", out)
   end)
 end)

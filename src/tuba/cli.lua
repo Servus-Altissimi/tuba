@@ -6,13 +6,14 @@ local M = {}
 
 M.USAGE = [[
 usage: tuba [serve]                  MCP server on stdio (default)
-       tuba auth                     authorize with Google in a browser
+       tuba auth [--profile name]    authorize with Google in a browser
        tuba tools                    list tools and their arguments
        tuba <tool> [--key value]...  call a tool
 
   booleans: --key true|false     arrays: --key a,b,c     dashes become underscores
-  TUBA_DIR  directory holding client_secret.json and youtube.token.json
-            (default $XDG_CONFIG_HOME/tuba or ~/.config/tuba)
+  --profile name   which channel: ~/.config/tuba/<name>/ holds client_secret.json,
+                   youtube.token.json and defaults.json (default $TUBA_PROFILE or "default";
+                   $TUBA_DIR names a profile directory outright)
 ]]
 
 local function coerce(schema, raw)
@@ -78,12 +79,20 @@ function M.run(argv, out, err)
     srv:run()
     return 0
   elseif cmd == "auth" then
+    local config = require("tuba.config")
     local ok, res = pcall(function()
+      local opts = M.parse({ profile = { type = "string" } }, argv, 2)
+      if opts.profile and not config.valid_profile(opts.profile) then
+        error("profile must be a plain name such as main", 0)
+      end
+      config.current = opts.profile
       require("tuba.auth").login()
       return require("tuba.youtube").my_channel()
     end)
+    local profile = config.profile()
+    config.current = nil
     if not ok then err(tostring(res) .. "\n") return 1 end
-    out(("Authorized as %s (%s)\n"):format(tostring(res.title), tostring(res.id)))
+    out(("Authorized %s as %s (%s)\n"):format(profile, tostring(res.title), tostring(res.id)))
     return 0
   elseif cmd == "tools" then
     out(list_tools(srv))

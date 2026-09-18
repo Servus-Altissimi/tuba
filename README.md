@@ -26,14 +26,33 @@ luarocks --lua-version 5.4 --tree .rocks install luasocket
 luarocks --lua-version 5.4 --tree .rocks install luasec
 (cd ../rocksmcp && luarocks --lua-version 5.4 --tree ../tuba/.rocks make)
 
-mkdir -p ~/.config/tuba
-cp ~/Downloads/client_secret_*.json ~/.config/tuba/client_secret.json
+mkdir -p ~/.config/tuba/default
+cp ~/Downloads/client_secret_*.json ~/.config/tuba/default/client_secret.json
 bin/tuba auth
 ```
 
 `tuba auth` opens a browser, waits for consent and writes
-`~/.config/tuba/youtube.token.json` (mode 600). Set `TUBA_DIR` to keep both
-files somewhere else.
+`~/.config/tuba/default/youtube.token.json` (mode 600).
+
+## Profiles
+
+One channel is one profile: a directory `~/.config/tuba/<name>/` holding
+`client_secret.json`, `youtube.token.json` and `defaults.json`. Every tool
+takes `profile` (`--profile name` in the terminal); without it the profile is
+`$TUBA_PROFILE`, else `default`. `$TUBA_DIR` names a profile directory
+outright, for scripts that already set it.
+
+```sh
+bin/tuba auth --profile music     # borrows default/client_secret.json, asks Google, saves music/youtube.token.json
+bin/tuba profiles                 # every profile with its channel and whether the token works
+bin/tuba whoami --profile music
+```
+
+The Google consent screen is where a brand channel is picked. A second
+channel on the same Google account is a separate profile with its own token;
+the OAuth client is shared, so a new profile copies `client_secret.json`
+from `default` when it has none. One MCP server serves every profile; the
+client passes `profile` per call.
 
 Register with Claude Code:
 
@@ -62,8 +81,9 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `analytics_daily` | Views, minutes watched, subscribers gained per day, channel or one video | 0 |
 | `analytics_traffic` | Views per traffic source type, channel or one video | 0 |
 | `analytics_retention` | Audience watch ratio over the length of one video | 0 |
-| `whoami` | Token status, the credentials directory and the channel | 1 |
-| `authorize` | The OAuth login, from inside the MCP client | 0 |
+| `whoami` | Token status, the profile and its directory, the channel | 1 |
+| `authorize` | The OAuth login for the profile, from inside the MCP client | 0 |
+| `profiles` | Every profile with its channel and token state | 1 each |
 
 Only fields you pass are sent. `privacy` is required on upload so nothing
 goes public by accident. `publish_at` needs `privacy = private`.
@@ -74,12 +94,6 @@ Quota is the YouTube Data API's, 10,000 units a day for a fresh project.
 Analytics queries do not count against it. Analytics days are Pacific time
 and the data lags two to three days.
 
-Two channels: register the server twice with a different `TUBA_DIR` each,
-and `whoami` tells you which one you are talking to:
-
-```sh
-claude mcp add tuba-second -e TUBA_DIR=$HOME/.config/tuba-second -- /path/to/tuba/bin/tuba
-```
 
 ## Terminal
 

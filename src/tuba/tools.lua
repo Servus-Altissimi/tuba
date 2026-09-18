@@ -1,6 +1,8 @@
 -- MCP tools. Each handler returns a plain table; RocksMCP encodes it.
 local mcp = require("rocksmcp")
+local json = require("dkjson")
 local auth = require("tuba.auth")
+local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 local video = require("tuba.video")
 
@@ -8,6 +10,27 @@ local S = mcp.schema
 local M = {}
 
 local function fail(msg) error(msg, 0) end
+
+local PROFILE = S.str("Profile: the directory under ~/.config/tuba holding this channel's credentials; " ..
+  "default $TUBA_PROFILE, else \"default\"")
+
+-- Every handler runs with config.current set to its profile argument.
+local function with_profile(handler)
+  return function(args, ctx)
+    local profile = args.profile
+    if profile == nil or profile == json.null then
+      profile = nil
+    elseif not config.valid_profile(profile) then
+      fail("profile must be a plain name such as main")
+    end
+    local prev = config.current
+    config.current = profile
+    local ok, res = pcall(handler, args, ctx)
+    config.current = prev
+    if not ok then error(res, 0) end
+    return res
+  end
+end
 
 local function need_string(args, key)
   local v = args[key]
@@ -428,7 +451,7 @@ function M.register(srv)
 
   srv:tool{
     name = "whoami",
-    description = "Authorization status, the credentials directory (TUBA_DIR) and the channel uploads would go to.",
+    description = "Authorization status, the profile and its directory, and the channel uploads would go to.",
     input = S.obj({}),
     handler = function()
       local st = auth.status()
@@ -439,14 +462,54 @@ function M.register(srv)
 
   srv:tool{
     name = "authorize",
-    description = "Run the Google OAuth login: opens a browser, waits for consent " ..
-      "(up to 5 minutes), stores the token. Needs client_secret.json in TUBA_DIR.",
+    description = "Run the Google OAuth login for the profile: opens a browser, waits for consent " ..
+      "(up to 5 minutes), stores the token in the profile directory. The consent screen is where " ..
+      "a brand channel is picked: a second channel on the same Google account is a separate profile " ..
+      "with its own token. A new profile borrows client_secret.json from the default profile.",
     input = S.obj({}),
     handler = function()
       auth.login()
-      return { authorized = true, channel = youtube.my_channel() }
+      return { authorized = true, profile = config.profile(), dir = config.dir(), channel = youtube.my_channel() }
     end,
   }
+
+  srv:tool{
+    name = "profiles",
+    description = "Every profile under the tuba config directory with its channel (title, handle, id, " ..
+      "subscribers, videos) and whether its token works. One channels.list per profile.",
+    input = S.obj({}),
+    handler = function()
+      local out = {}
+      for _, name in ipairs(config.profiles()) do
+        local prev = config.current
+        config.current = name
+        local row = { profile = name, dir = config.dir(), token_valid = false, alias_of = config.alias_of(config.dir()) }
+        if row.alias_of then
+          row.token_valid = nil
+        elseif auth.status().authorized then
+          local ok, ch = pcall(youtube.my_channel)
+          if ok then
+            row.token_valid = true
+            row.channel_id, row.title, row.handle = ch.id, ch.title, ch.custom_url
+            row.subscribers, row.videos = ch.subscribers, ch.videos
+          else
+            row.error = tostring(ch)
+          end
+        else
+          row.error = "no token; run tuba auth --profile " .. name
+        end
+        config.current = prev
+        out[#out + 1] = row
+      end
+      return { base = config.base(), profiles = youtube.array(out) }
+    end,
+  }
+
+  for _, name in ipairs(srv.registry.tool_order) do
+    local t = srv.registry.tools[name]
+    t.input.properties.profile = PROFILE
+    t.handler = with_profile(t.handler)
+  end
   return srv
 end
 

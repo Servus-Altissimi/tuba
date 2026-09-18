@@ -1,6 +1,7 @@
 local H = require("spec.helper")
 local tuba = require("tuba")
 local auth = require("tuba.auth")
+local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 
 describe("MCP tools", function()
@@ -31,8 +32,11 @@ describe("MCP tools", function()
       "upload_video", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
       "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
       "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "whoami",
-      "authorize",
+      "authorize", "profiles",
     }, names)
+    for _, t in ipairs(r.tools) do
+      assert.equal("string", t.inputSchema.properties.profile.type, t.name .. " takes --profile")
+    end
     assert.same({ "file", "title", "privacy" }, r.tools[1].inputSchema.required)
     assert.same({ "public", "unlisted", "private" }, r.tools[1].inputSchema.properties.privacy.enum)
   end)
@@ -116,6 +120,6 @@ describe("MCP tools", function()
     youtube.my_channel = function() return { id = "UC1" } end
     local _, out = H.call(e, 12, "authorize", {})
     assert.is_true(logged)
-    assert.same({ authorized = true, channel = { id = "UC1" } }, out)
+    assert.same({ authorized = true, profile = "default", dir = config.base() .. "/default", channel = { id = "UC1" } }, out)
   end)
 end)
