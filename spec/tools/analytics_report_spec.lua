@@ -28,7 +28,8 @@ describe("analytics_report", function()
     }, req.query)
     assert.is_nil(req.body)
     assert.equal("Bearer tok", calls[1].headers.authorization)
-    assert.same({ columns = { "day", "views" }, rows = { { "2026-09-01", 12 }, { "2026-09-02", 30 } } }, out)
+    assert.same({ columns = { "day", "views" }, rows = { { "2026-09-01", 12 }, { "2026-09-02", 30 } },
+      note = "Days are Pacific time; data lags 2 to 3 days." }, out)
   end)
 
   it("percent-encodes == and ; and , in the query", function()
@@ -50,7 +51,7 @@ describe("analytics_report", function()
     local text = r.result.content[1].text
     assert.truthy(text:find('"columns":[]', 1, true))
     assert.truthy(text:find('"rows":[]', 1, true))
-    assert.same({ columns = {}, rows = {} }, out)
+    assert.same({ columns = {}, rows = {}, note = "Days are Pacific time; data lags 2 to 3 days." }, out)
   end)
 
   it("validates dates and requires metrics", function()

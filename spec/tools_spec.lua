@@ -40,7 +40,7 @@ describe("MCP tools", function()
     assert.same({
       "upload_video", "video_check", "defaults_show", "defaults_set", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
       "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
-      "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "whoami",
+      "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "analytics_shorts", "whoami",
       "authorize", "profiles",
     }, names)
     for _, t in ipairs(r.tools) do

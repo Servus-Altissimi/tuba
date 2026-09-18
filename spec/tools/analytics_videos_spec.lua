@@ -1,14 +1,15 @@
 local H = require("spec.helper")
 local youtube = require("tuba.youtube")
+local analytics = require("tuba.analytics")
 
 describe("analytics_videos", function()
   local call = H.tools(before_each, after_each)
 
-  it("asks per video, most viewed first", function()
+  it("asks per video with engaged views, most viewed first, and adds stayed_ratio", function()
     local calls = H.fake_http({ H.json_response(200, {
-      columnHeaders = { { name = "video" }, { name = "views" }, { name = "averageViewPercentage" },
+      columnHeaders = { { name = "video" }, { name = "views" }, { name = "engagedViews" }, { name = "averageViewPercentage" },
         { name = "averageViewDuration" }, { name = "likes" } },
-      rows = { { "v1", 100, 45.5, 20, 3 } },
+      rows = { { "v1", 100, 64, 45.5, 20, 3 }, { "v2", 0, 0, 0, 0, 0 } },
     }) })
     local _, out = call("analytics_videos", { start_date = "2026-09-01", end_date = "2026-09-14" })
     local req = H.shape(calls[1])
@@ -16,12 +17,14 @@ describe("analytics_videos", function()
     assert.equal(youtube.ANALYTICS .. "/reports", req.url)
     assert.same({
       ids = "channel==MINE", startDate = "2026-09-01", endDate = "2026-09-14",
-      dimensions = "video", metrics = "views,averageViewPercentage,averageViewDuration,likes", sort = "-views",
+      dimensions = "video", metrics = "views,engagedViews,averageViewPercentage,averageViewDuration,likes", sort = "-views",
       maxResults = "200",
     }, req.query)
     assert.is_nil(req.body)
-    assert.same({ columns = { "video", "views", "averageViewPercentage", "averageViewDuration", "likes" },
-      rows = { { "v1", 100, 45.5, 20, 3 } } }, out)
+    assert.same({ "video", "views", "engagedViews", "averageViewPercentage", "averageViewDuration", "likes", "stayed_ratio" }, out.columns)
+    assert.same({ "v1", 100, 64, 45.5, 20, 3, 0.64 }, out.rows[1])
+    assert.same({ "v2", 0, 0, 0, 0, 0 }, out.rows[2])
+    assert.equal(analytics.NOTE, out.note)
   end)
 
   it("filters to one video, then needs no row cap", function()

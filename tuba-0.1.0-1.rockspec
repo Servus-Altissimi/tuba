@@ -17,6 +17,7 @@ build = {
   type = "builtin",
   modules = {
     ["tuba"] = "src/tuba/init.lua",
+    ["tuba.analytics"] = "src/tuba/analytics.lua",
     ["tuba.auth"] = "src/tuba/auth.lua",
     ["tuba.check"] = "src/tuba/check.lua",
     ["tuba.cli"] = "src/tuba/cli.lua",

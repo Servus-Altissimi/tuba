@@ -92,10 +92,11 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `video_categories` | Assignable category ids for a region | 1 |
 | `languages` | BCP-47 codes YouTube accepts | 1 |
 | `analytics_report` | Any YouTube Analytics query: metrics, dimensions, filters, sort, max_results | 0 |
-| `analytics_videos` | Views, average view percentage and duration, likes per video, most viewed first | 0 |
-| `analytics_daily` | Views, minutes watched, subscribers gained per day, channel or one video | 0 |
-| `analytics_traffic` | Views per traffic source type, channel or one video | 0 |
+| `analytics_videos` | Views, engaged views, `stayed_ratio` (engagedViews / views), average view percentage and duration, likes per video, most viewed first | 0 |
+| `analytics_daily` | Views, engaged views, `stayed_ratio`, minutes watched, subscribers gained per day, channel or one video | 0 |
+| `analytics_traffic` | Views and engaged views per traffic source type, channel or one video; with `source`, the detail behind one type (search terms, channels, sounds). The API has no detail for SHORTS. | 0 |
 | `analytics_retention` | Audience watch ratio over the length of one video | 0 |
+| `analytics_shorts` | One Short's last N days in one table: per day views, engaged views, `stayed_ratio`, average view percentage and duration, likes, shares, comments; totals; views per traffic source and `shorts_share` | 0 |
 | `whoami` | Token status, the profile and its directory, the channel | 1 |
 | `authorize` | The OAuth login for the profile, from inside the MCP client | 0 |
 | `profiles` | Every profile with its channel and token state | 1 each |
@@ -107,7 +108,9 @@ takes `dry_run`; every delete takes `confirm`.
 
 Quota is the YouTube Data API's, 10,000 units a day for a fresh project.
 Analytics queries do not count against it. Analytics days are Pacific time
-and the data lags two to three days.
+and the data lags two to three days; every analytics result carries that
+note. `engagedViews` is YouTube's "stayed to watch past the initial seconds";
+`stayed_ratio` divides it by views.
 
 
 ## Terminal
@@ -121,6 +124,7 @@ bin/tuba video_check --file short.mp4 --title "a title that keeps going well pas
 bin/tuba my_videos
 bin/tuba video_update --video-id dQw4w9WgXcQ --title "New title" --dry-run true
 bin/tuba analytics_traffic --start-date 2026-09-01 --end-date 2026-09-14 --video-id dQw4w9WgXcQ
+bin/tuba analytics_shorts --video-id dQw4w9WgXcQ --days 3
 bin/tuba video_delete --ids a,b --confirm true
 bin/tuba whoami
 bin/tuba tools

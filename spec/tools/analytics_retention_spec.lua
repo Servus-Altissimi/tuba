@@ -18,7 +18,8 @@ describe("analytics_retention", function()
       dimensions = "elapsedVideoTimeRatio", metrics = "audienceWatchRatio", filters = "video==v1",
     }, req.query)
     assert.is_nil(req.body)
-    assert.same({ columns = { "elapsedVideoTimeRatio", "audienceWatchRatio" }, rows = { { 0, 1 }, { 0.5, 0.6 }, { 1, 0.2 } } }, out)
+    assert.same({ columns = { "elapsedVideoTimeRatio", "audienceWatchRatio" }, rows = { { 0, 1 }, { 0.5, 0.6 }, { 1, 0.2 } },
+      note = "Days are Pacific time; data lags 2 to 3 days." }, out)
   end)
 
   it("requires video_id", function()

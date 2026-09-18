@@ -7,6 +7,7 @@ local youtube = require("tuba.youtube")
 local video = require("tuba.video")
 local defaults = require("tuba.defaults")
 local check = require("tuba.check")
+local analytics = require("tuba.analytics")
 
 local S = mcp.schema
 local M = {}
@@ -190,32 +191,7 @@ local function summaries(ids)
   return youtube.array(videos), #missing > 0 and youtube.array(missing) or nil
 end
 
-local function date(v, name)
-  if type(v) ~= "string" or not v:match("^%d%d%d%d%-%d%d%-%d%d$") then
-    fail(name .. " must be a date as YYYY-MM-DD")
-  end
-  return v
-end
-
--- one Analytics API query; q keys are the tool argument names
-local function report(q)
-  local query = {
-    ids = "channel==MINE",
-    startDate = date(q.start_date, "start_date"),
-    endDate = date(q.end_date, "end_date"),
-    metrics = q.metrics,
-    dimensions = q.dimensions,
-    filters = q.filters,
-    sort = q.sort,
-    maxResults = q.max_results,
-  }
-  local data = youtube.call("GET", youtube.ANALYTICS .. "/reports", query)
-  local columns = {}
-  for i, h in ipairs(data.columnHeaders or {}) do columns[i] = h.name end
-  return { columns = youtube.array(columns), rows = youtube.array(data.rows or {}) }
-end
-
-local ANALYTICS_NOTE = "Days are Pacific time; data lags 2 to 3 days."
+local ANALYTICS_NOTE = analytics.NOTE
 
 local function preset_input(extra, required)
   return S.obj(with({
@@ -223,20 +199,6 @@ local function preset_input(extra, required)
     end_date = S.str("Last day, YYYY-MM-DD"),
     video_id = S.str("Only this video"),
   }, extra or {}), required or { "start_date", "end_date" })
-end
-
-local function preset(dimensions, metrics, sort)
-  return function(args)
-    return report{
-      start_date = args.start_date,
-      end_date = args.end_date,
-      dimensions = dimensions,
-      metrics = metrics,
-      sort = sort,
-      filters = args.video_id and ("video==" .. need_string(args, "video_id")) or nil,
-      max_results = args.max_results,
-    }
-  end
 end
 
 function M.register(srv)
@@ -458,7 +420,7 @@ function M.register(srv)
     input = S.obj({
       start_date = S.str("First day, YYYY-MM-DD"),
       end_date = S.str("Last day, YYYY-MM-DD"),
-      metrics = S.str("Comma-separated metrics, e.g. views,estimatedMinutesWatched,likes"),
+      metrics = S.str("Comma-separated metrics, e.g. views,engagedViews,estimatedMinutesWatched,likes"),
       dimensions = S.str("Comma-separated dimensions, e.g. day, video, insightTrafficSourceType"),
       filters = S.str("Semicolon-separated filters, e.g. video==ID;country==US"),
       sort = S.str("Comma-separated sort, - prefix for descending, e.g. -views"),
@@ -466,33 +428,37 @@ function M.register(srv)
     }, { "start_date", "end_date", "metrics" }),
     handler = function(args)
       need_string(args, "metrics")
-      return report(args)
+      return analytics.report(args)
     end,
   }
 
   srv:tool{
     name = "analytics_videos",
-    description = "Views, average view percentage and duration, likes per video, most viewed first. " .. ANALYTICS_NOTE,
+    description = "Views, engaged views, stayed_ratio (engagedViews / views), average view percentage and " ..
+      "duration, likes per video, most viewed first. " .. ANALYTICS_NOTE,
     input = preset_input({ max_results = S.int("Maximum videos, up to 200 (the default; the API requires it for a per-video report)") }),
     handler = function(args)
       -- dimensions=video is rejected without maxResults unless filtered to one video
       if args.max_results == nil and args.video_id == nil then args.max_results = 200 end
-      return preset("video", "views,averageViewPercentage,averageViewDuration,likes", "-views")(args)
+      return analytics.videos(args)
     end,
   }
 
   srv:tool{
     name = "analytics_daily",
-    description = "Views, minutes watched and subscribers gained per day, for the channel or one video. " .. ANALYTICS_NOTE,
+    description = "Views, engaged views, stayed_ratio, minutes watched and subscribers gained per day, " ..
+      "for the channel or one video. " .. ANALYTICS_NOTE,
     input = preset_input(),
-    handler = preset("day", "views,estimatedMinutesWatched,subscribersGained"),
+    handler = analytics.daily,
   }
 
   srv:tool{
     name = "analytics_traffic",
-    description = "Views per traffic source type, for the channel or one video. " .. ANALYTICS_NOTE,
-    input = preset_input(),
-    handler = preset("insightTrafficSourceType", "views"),
+    description = "Views and engaged views per traffic source type, for the channel or one video. With source, " ..
+      "the detail behind that one type (search terms for YT_SEARCH, channels for YT_CHANNEL, sounds for " ..
+      "SOUND_PAGE...), top 25; the API offers no detail for SHORTS. " .. ANALYTICS_NOTE,
+    input = preset_input({ source = S.enum(analytics.DETAIL_SOURCES, "One traffic source type to break down") }),
+    handler = analytics.traffic,
   }
 
   srv:tool{
@@ -501,7 +467,21 @@ function M.register(srv)
     input = preset_input(nil, { "start_date", "end_date", "video_id" }),
     handler = function(args)
       need_string(args, "video_id")
-      return preset("elapsedVideoTimeRatio", "audienceWatchRatio")(args)
+      return analytics.retention(args)
+    end,
+  }
+
+  srv:tool{
+    name = "analytics_shorts",
+    description = "The verdict on one Short over its last N days (default 7): per day views, engaged views, " ..
+      "stayed_ratio, average view percentage and duration, likes, shares, comments; totals; views per traffic " ..
+      "source and shorts_share, the fraction the Shorts feed sent. Two Analytics queries. " .. ANALYTICS_NOTE,
+    input = S.obj({
+      video_id = S.str("The video"),
+      days = S.int("How many days back from today, default 7"),
+    }, { "video_id" }),
+    handler = function(args)
+      return analytics.shorts(need_string(args, "video_id"), args.days or 7)
     end,
   }
 
