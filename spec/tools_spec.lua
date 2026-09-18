@@ -4,11 +4,13 @@ local auth = require("tuba.auth")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 local check = require("tuba.check")
+local http = require("tuba.http")
 
 describe("MCP tools", function()
-  local file, e, dir
-  local real = {}
+  local file, e, dir, slept
+  local real = { request = http.request }
   before_each(function()
+    slept = nil
     file = H.tmpfile("video", ".mp4")
     dir = H.tmpdir()
     real.dir = config.dir
@@ -21,6 +23,9 @@ describe("MCP tools", function()
     real.status, real.login = auth.status, auth.login
     real.check = check.run
     check.run = function() return { ok = true, problems = {}, warnings = {} } end
+    real.sleep, real.token = youtube.SLEEP, auth.access_token
+    youtube.SLEEP = function(d) slept = d end
+    auth.access_token = function() return "tok" end
   end)
   after_each(function()
     os.remove(file)
@@ -31,6 +36,7 @@ describe("MCP tools", function()
     end
     auth.status, auth.login = real.status, real.login
     check.run = real.check
+    youtube.SLEEP, auth.access_token, http.request = real.sleep, real.token, real.request
   end)
 
   it("lists every tool with required fields", function()
@@ -78,16 +84,31 @@ describe("MCP tools", function()
     assert.same({ "category_id", "contains_synthetic_media", "made_for_kids", "notify_subscribers", "playlist_id", "hashtags_tail" }, out.from_defaults)
   end)
 
-  it("uploads and reports id + url", function()
+  it("uploads, reports id + url, and reads privacy and upload status back after a pause", function()
     local got
     youtube.upload_video = function(body, params, path)
       got = { body = body, params = params, path = path }
       return { id = "abc", snippet = { title = "Hi" }, status = { privacyStatus = "private", uploadStatus = "uploaded" } }
     end
-    local r, out = H.call(e, 4, "upload_video", { file = file, title = "Hi", privacy = "private" })
+    local calls = H.fake_http({ H.json_response(200, { items = { { id = "abc", status = { privacyStatus = "private", uploadStatus = "processed" } } } }) })
+    local r, out, units = H.call(e, 4, "upload_video", { file = file, title = "Hi", privacy = "private", contains_synthetic_media = true })
     assert.is_nil(r.result.isError)
     assert.equal(file, got.path)
-    assert.same({ id = "abc", url = "https://youtu.be/abc", title = "Hi", privacy = "private", upload_status = "uploaded" }, out)
+    assert.equal(5, slept)
+    assert.same({ id = "abc", part = "status" }, H.shape(calls[1]).query)
+    assert.same({ id = "abc", url = "https://youtu.be/abc", title = "Hi", privacy = "private", upload_status = "processed",
+      contains_synthetic_media = true, read_back = true }, out)
+    assert.equal(1, units)
+  end)
+
+  it("keeps the insert's answer when the read back fails", function()
+    youtube.upload_video = function() return { id = "abc", status = { privacyStatus = "public", uploadStatus = "uploaded" } } end
+    H.fake_http({ H.json_response(500, { error = { message = "later" } }) })
+    local _, out = H.call(e, 4, "upload_video", { file = file, title = "Hi", privacy = "public" })
+    assert.equal("public", out.privacy)
+    assert.equal("uploaded", out.upload_status)
+    assert.is_false(out.read_back)
+    assert.same({ "read back: YouTube API 500: later" }, out.warnings)
   end)
 
   it("sets thumbnail and playlist after upload, reporting failures as warnings", function()
@@ -96,6 +117,7 @@ describe("MCP tools", function()
     local thumb_calls, pl_calls = {}, {}
     youtube.set_thumbnail = function(id, path) thumb_calls[#thumb_calls + 1] = { id, path } end
     youtube.add_to_playlist = function(pl, id) pl_calls[#pl_calls + 1] = { pl, id } error("YouTube API 404: no playlist", 0) end
+    H.fake_http({ H.json_response(200, { items = {} }) })
     local _, out = H.call(e, 5, "upload_video", {
       file = file, title = "Hi", privacy = "private", thumbnail = thumb, playlist_id = "PL1",
     })
@@ -106,6 +128,7 @@ describe("MCP tools", function()
     assert.is_nil(out.added_to_playlist)
     assert.same({ "playlist: YouTube API 404: no playlist" }, out.warnings)
     assert.equal("abc", out.id)
+    assert.is_false(out.read_back)
   end)
 
   it("returns validation problems as tool errors", function()

@@ -13,6 +13,8 @@ local ledger = require("tuba.ledger")
 local S = mcp.schema
 local M = {}
 
+M.READ_BACK_DELAY = 5
+
 local function fail(msg) error(msg, 0) end
 
 local PROFILE = S.str("Profile: the directory under ~/.config/tuba holding this channel's credentials; " ..
@@ -178,6 +180,10 @@ local function upload(args)
     privacy = res.status and res.status.privacyStatus,
     publish_at = res.status and res.status.publishAt,
     upload_status = res.status and res.status.uploadStatus,
+    -- from what was sent: the API does not read these two back reliably
+    contains_synthetic_media = plan.body.status.containsSyntheticMedia,
+    made_for_kids = plan.body.status.selfDeclaredMadeForKids,
+    from_defaults = #from_defaults > 0 and youtube.array(from_defaults) or nil,
   }
   local warnings = {}
   if plan.thumbnail then
@@ -192,6 +198,21 @@ local function upload(args)
   end
   if #warnings > 0 then out.warnings = youtube.array(warnings) end
   if report and #report.warnings > 0 then out.check_warnings = report.warnings end
+  -- one read after a pause, only to confirm privacy and upload status
+  if id then
+    youtube.SLEEP(M.READ_BACK_DELAY)
+    local ok, data = pcall(youtube.call, "GET", "/videos", { id = id, part = "status" })
+    local item = ok and data.items and data.items[1]
+    if item and item.status then
+      out.privacy = item.status.privacyStatus or out.privacy
+      out.publish_at = item.status.publishAt or out.publish_at
+      out.upload_status = item.status.uploadStatus or out.upload_status
+      out.read_back = true
+    else
+      out.read_back = false
+      if not ok then warnings[#warnings + 1] = "read back: " .. tostring(data) out.warnings = youtube.array(warnings) end
+    end
+  end
   return out
 end
 
@@ -796,7 +817,9 @@ function M.register(srv)
   srv:tool{
     name = "video_list",
     description = "Metadata, status and statistics for videos by id, any number (fetched 50 per call, " ..
-      "1 quota unit each). Ids YouTube does not return come back under missing.",
+      "1 quota unit each). Ids YouTube does not return come back under missing. Known gaps: tags read within " ..
+      "about a minute of an insert come back empty (index lag), and contains_synthetic_media and made_for_kids " ..
+      "are not returned reliably; upload_video reports those two from what it sent.",
     input = S.obj({ ids = S.arr(S.str(), "Video ids") }, { "ids" }),
     handler = function(args)
       local videos, missing = summaries(need_ids(args, "ids"))

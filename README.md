@@ -77,7 +77,7 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 
 | Tool | Purpose | Quota |
 |---|---|---|
-| `upload_video` | Upload a file with title, description, tags, category, language, privacy, schedule, license, kids/synthetic flags, recording date, thumbnail, playlist, the profile's defaults under all of it. `dry_run` returns the exact request instead of sending it. | 1600 |
+| `upload_video` | Upload a file with title, description, tags, category, language, privacy, schedule, license, kids/synthetic flags, recording date, thumbnail, playlist, localizations, the profile's defaults under all of it. `dry_run` returns the exact request instead of sending it. After the upload it waits 5 s and reads the video once, only to confirm privacy and upload status; `contains_synthetic_media` and `made_for_kids` in the result are what was sent. | 1601 |
 | `video_check` | Lint before uploading: ffprobe (1080p, vertical or square for a Short, under 180 s, audio, first frame not black), title/description/tag limits, hashtag counts, the first 40 title characters the feed shows. `ok = false` exits 1 in the terminal. `upload_video` runs it unless `skip_check`. | 0 |
 | `defaults_show`, `defaults_set` | Read or set one of the profile's upload defaults | 0 |
 | `video_update` | Change any of those fields on an existing video. Fetches the video, overwrites only what you pass, sends the rest back as it was. Tags you pass replace the list; tags you do not pass stay. `dry_run` returns the merged body and the changed fields. | 51 |
@@ -96,7 +96,7 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `playlist_add` | Append a video to a playlist | 50 |
 | `playlist_item_delete` | Remove a playlist item by its item id. Needs `confirm = true`. | 50 |
 | `channel` | The authorized channel: id, handle, counts, uploads playlist id | 1 |
-| `video_list` | Metadata, status and statistics for any number of video ids | 1 per 50 |
+| `video_list` | Metadata, status and statistics for any number of video ids. Two gaps in the API: tags read within about a minute of an insert come back empty, and `contains_synthetic_media` and `made_for_kids` are not returned reliably. | 1 per 50 |
 | `playlist_items` | Every item of a playlist, all pages | 1 per 50 |
 | `my_videos` | Every video on the channel, newest first, in one call | 1 + 2 per 50 |
 | `search` | search.list: query, published after, duration class, order; `stats` adds views, likes, duration. Honours `published_after`, which yt-dlp search cannot. | 100 |

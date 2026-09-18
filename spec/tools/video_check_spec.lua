@@ -62,10 +62,12 @@ describe("video_check tool", function()
     assert.is_true(out.check.ok)
     assert.same({ "no hashtags; three to five give the feed a topic" }, out.check.warnings)
     local youtube = require("tuba.youtube")
-    local real = youtube.upload_video
+    local real, real_sleep = youtube.upload_video, youtube.SLEEP
     youtube.upload_video = function() return { id = "v1" } end
+    youtube.SLEEP = function() end
+    H.fake_http({ H.json_response(200, { items = {} }) })
     local _, up = call("upload_video", { file = f, title = "T", privacy = "private" })
-    youtube.upload_video = real
+    youtube.upload_video, youtube.SLEEP = real, real_sleep
     assert.equal("v1", up.id)
     assert.same({ "no hashtags; three to five give the feed a topic" }, up.check_warnings)
   end)
