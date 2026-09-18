@@ -17,6 +17,7 @@ M.RETRIES = 5
 M.BLOCK = 256 * 1024
 M.SLEEP = socket.sleep
 M.THUMBNAIL_MAX = 2 * 1024 * 1024
+M.BANNER_MAX = 6 * 1024 * 1024
 
 local function array(t) return setmetatable(t, { __jsontype = "array" }) end
 local function object(t) return setmetatable(t, { __jsontype = "object" }) end
@@ -247,16 +248,22 @@ end
 
 local IMAGE_TYPES = { jpg = "image/jpeg", jpeg = "image/jpeg", png = "image/png", gif = "image/gif" }
 
--- the thumbnails.set request, validated but not sent: { url, mime, bytes }
-function M.thumbnail_request(video_id, path)
+-- an image file's mime type and bytes, within `max` bytes
+function M.image_file(path, max, what)
   local ext = path:match("%.(%w+)$")
   local mime = ext and IMAGE_TYPES[ext:lower()]
-  if not mime then error("Thumbnail must be a .jpg, .png or .gif file: " .. path, 0) end
+  if not mime then error(what .. " must be a .jpg, .png or .gif file: " .. path, 0) end
   local bytes, err = config.read_file(path)
   if not bytes then error("Cannot read file: " .. err, 0) end
-  if #bytes > M.THUMBNAIL_MAX then
-    error(("Thumbnail is %d bytes; YouTube allows at most %d"):format(#bytes, M.THUMBNAIL_MAX), 0)
+  if #bytes > max then
+    error(("%s is %d bytes; YouTube allows at most %d"):format(what, #bytes, max), 0)
   end
+  return mime, bytes
+end
+
+-- the thumbnails.set request, validated but not sent: { url, mime, bytes }
+function M.thumbnail_request(video_id, path)
+  local mime, bytes = M.image_file(path, M.THUMBNAIL_MAX, "Thumbnail")
   return {
     url = url_with(M.UPLOAD, "/thumbnails/set", { videoId = video_id, uploadType = "media" }),
     mime = mime,
@@ -312,6 +319,21 @@ function M.upload_multipart(path, query, meta, mime, bytes)
     url = url_with(M.UPLOAD, path, q),
     headers = { authorization = bearer(), ["content-type"] = part.content_type },
     body = part.body,
+  }
+  if not res then error("YouTube request failed: " .. err, 0) end
+  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
+  return decode(res.body) or {}
+end
+
+-- one POST of raw media to the upload endpoint (uploadType=media)
+function M.upload_media(path, query, mime, bytes)
+  local q = { uploadType = "media" }
+  for k, v in pairs(query or {}) do q[k] = v end
+  local res, err = http.request{
+    method = "POST",
+    url = url_with(M.UPLOAD, path, q),
+    headers = { authorization = bearer(), ["content-type"] = mime },
+    body = bytes,
   }
   if not res then error("YouTube request failed: " .. err, 0) end
   if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end

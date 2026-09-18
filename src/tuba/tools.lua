@@ -203,6 +203,60 @@ end
 
 local ANALYTICS_NOTE = analytics.NOTE
 
+local function copy(v)
+  if type(v) ~= "table" then return v end
+  local out = {}
+  for k, x in pairs(v) do out[k] = copy(x) end
+  return setmetatable(out, getmetatable(v))
+end
+
+local BRANDING = { description = "description", keywords = "keywords", country = "country", language = "defaultLanguage" }
+
+-- channels.update part=brandingSettings: fetch, copy whole, overwrite the given fields
+local function channel_update(a)
+  local data = youtube.call("GET", "/channels", { mine = "true", part = "brandingSettings" })
+  local ch = data.items and data.items[1]
+  if not ch then fail("No YouTube channel on this Google account") end
+  local branding = copy(ch.brandingSettings) or {}
+  branding.channel = branding.channel or {}
+  local changes = {}
+  for arg, field in pairs(BRANDING) do
+    if a[arg] ~= nil then
+      if type(a[arg]) ~= "string" then fail(arg .. " must be a string") end
+      local before = branding.channel[field]
+      if before ~= a[arg] then changes[#changes + 1] = { field = "channel." .. field, from = before, to = a[arg] } end
+      branding.channel[field] = a[arg]
+    end
+  end
+  if a.banner_url then
+    branding.image = branding.image or {}
+    changes[#changes + 1] = { field = "image.bannerExternalUrl", from = branding.image.bannerExternalUrl, to = a.banner_url }
+    branding.image.bannerExternalUrl = a.banner_url
+  end
+  table.sort(changes, function(x, y) return x.field < y.field end)
+  local body = { id = ch.id, brandingSettings = branding }
+  if a.dry_run == true then
+    return { dry_run = true, method = "PUT", path = "/channels", query = { part = "brandingSettings" }, body = body,
+      changes = youtube.array(changes) }
+  end
+  local res = youtube.call("PUT", "/channels", { part = "brandingSettings" }, body)
+  local out = res.brandingSettings and res.brandingSettings.channel or branding.channel
+  return { id = res.id or ch.id, description = out.description, keywords = out.keywords, country = out.country,
+    language = out.defaultLanguage, changes = youtube.array(changes) }
+end
+
+local function playlist_create(a)
+  local title = need_string(a, "title")
+  local body = { snippet = { title = title, description = a.description }, status = { privacyStatus = a.privacy or "public" } }
+  if a.dry_run == true then
+    return { dry_run = true, method = "POST", path = "/playlists", query = { part = "snippet,status" }, body = body }
+  end
+  local res = youtube.call("POST", "/playlists", { part = "snippet,status" }, body)
+  return { id = res.id, title = res.snippet and res.snippet.title or title,
+    privacy = res.status and res.status.privacyStatus or body.status.privacyStatus,
+    url = res.id and ("https://www.youtube.com/playlist?list=" .. res.id) or nil }
+end
+
 local function preset_input(extra, required)
   return S.obj(with({
     start_date = S.str("First day, YYYY-MM-DD"),
@@ -482,6 +536,115 @@ function M.register(srv)
       end
       youtube.call("POST", "/comments/setModerationStatus", query)
       return { comment_id = id, status = status }
+    end,
+  }
+
+  srv:tool{
+    name = "channel_update",
+    description = "Change the channel's description, keywords, country or default language " ..
+      "(channels.update part=brandingSettings): fetches the settings, overwrites only what is given, " ..
+      "sends the rest back unchanged. Costs 51 quota units.",
+    input = S.obj({
+      description = S.str("Channel description, up to 1000 characters"),
+      keywords = S.str("Channel keywords, space separated, quotes around phrases"),
+      country = S.str("ISO 3166-1 alpha-2 country, e.g. VN"),
+      language = S.str("BCP-47 default language, e.g. vi"),
+      dry_run = DRY_RUN,
+    }),
+    handler = function(args)
+      return channel_update(video.given(args))
+    end,
+  }
+
+  srv:tool{
+    name = "channel_banner_set",
+    description = "Upload a channel banner (channelBanners.insert, a .jpg or .png of at least 2048x1152 under " ..
+      "6 MB) and point the channel at it (channels.update). Costs 100 quota units.",
+    input = S.obj({
+      file = S.str("Path to the image"),
+      dry_run = DRY_RUN,
+    }, { "file" }),
+    handler = function(args)
+      local file = need_string(args, "file")
+      local mime, bytes = youtube.image_file(file, youtube.BANNER_MAX, "Banner")
+      if args.dry_run == true then
+        return { dry_run = true, method = "POST", url = youtube.UPLOAD .. "/channelBanners/insert",
+          query = { uploadType = "media" }, content_type = mime, size = #bytes,
+          then_update = { method = "PUT", path = "/channels", query = { part = "brandingSettings" }, field = "image.bannerExternalUrl" } }
+      end
+      local res = youtube.upload_media("/channelBanners/insert", {}, mime, bytes)
+      if not res.url then fail("YouTube returned no banner url") end
+      local out = channel_update({ banner_url = res.url })
+      return { id = out.id, banner_url = res.url, changes = out.changes }
+    end,
+  }
+
+  srv:tool{
+    name = "playlist_create",
+    description = "Create a playlist (playlists.insert). Costs 50 quota units.",
+    input = S.obj({
+      title = S.str("Playlist title"),
+      description = S.str("Playlist description"),
+      privacy = S.enum({ "public", "unlisted", "private" }, "Visibility, default public"),
+      dry_run = DRY_RUN,
+    }, { "title" }),
+    handler = function(args)
+      return playlist_create(video.given(args))
+    end,
+  }
+
+  srv:tool{
+    name = "bootstrap",
+    description = "A fresh channel to ready in one call: log in if the profile has no token, channel_update from " ..
+      "the JSON's channel object, create its playlists, write its defaults as defaults.json (a playlist_id that " ..
+      "names one of the new playlists by title becomes its id). File: {\"channel\": {description, keywords, country, " ..
+      "language}, \"playlists\": [{title, description, privacy}], \"defaults\": {...}}. " ..
+      "Costs 51 quota units plus 50 per playlist.",
+    input = S.obj({
+      file = S.str("Path to the JSON plan"),
+      dry_run = DRY_RUN,
+    }, { "file" }),
+    handler = function(args)
+      local plan = read_json(need_string(args, "file"), "bootstrap plan")
+      local dry = args.dry_run == true
+      local out = { profile = config.profile(), dir = config.dir(), dry_run = dry or nil }
+      if not auth.status().authorized then
+        if dry then out.login = "needed" else auth.login() out.login = "done" end
+      end
+      if dry and not auth.status().authorized then
+        out.channel, out.playlists = plan.channel, plan.playlists
+        out.defaults = plan.defaults
+        return out
+      end
+      if type(plan.channel) == "table" then
+        local a = video.given(plan.channel)
+        a.dry_run = dry or nil
+        out.channel = channel_update(a)
+      end
+      local created, by_title = {}, {}
+      if type(plan.playlists) == "table" then
+        for _, p in ipairs(plan.playlists) do
+          local a = video.given(p)
+          a.dry_run = dry or nil
+          local res = playlist_create(a)
+          created[#created + 1] = res
+          if res.id then by_title[res.title or a.title] = res.id end
+        end
+      end
+      out.playlists = youtube.array(created)
+      if type(plan.defaults) == "table" then
+        local d = {}
+        for k, v in pairs(plan.defaults) do d[k] = v end
+        if d.playlist_id and by_title[d.playlist_id] then d.playlist_id = by_title[d.playlist_id] end
+        for k, v in pairs(d) do
+          if not defaults.KEYS[k] then fail("defaults: unknown key " .. tostring(k)) end
+          if type(v) ~= defaults.KEYS[k] then fail("defaults: " .. k .. " must be a " .. defaults.KEYS[k]) end
+        end
+        if not dry then defaults.save(d) end
+        out.defaults = youtube.object(d)
+        out.defaults_path = config.defaults_path()
+      end
+      return out
     end,
   }
 

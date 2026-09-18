@@ -87,6 +87,10 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `comment_post`, `comment_reply` | A top-level comment on a video; a reply to a comment | 50 |
 | `comment_list` | Threads with replies, newest first, all pages | 1 per 100 |
 | `comment_moderate` | published, heldForReview or rejected on a comment under your video | 50 |
+| `channel_update` | Description, keywords, country, default language; the rest of brandingSettings goes back untouched | 51 |
+| `channel_banner_set` | Upload a banner image and point the channel at it | 100 |
+| `playlist_create` | A new playlist | 50 |
+| `bootstrap` | Fresh channel to ready from one JSON: login if needed, channel_update, playlists, defaults.json | 51 + 50 each |
 | `video_delete` | Delete videos by id. Needs `confirm = true`. | 50 each |
 | `thumbnail_set` | Set a custom thumbnail from a .jpg/.png/.gif under 2 MB | 50 |
 | `playlist_add` | Append a video to a playlist | 50 |
@@ -131,6 +135,7 @@ bin/tuba my_videos
 bin/tuba video_update --video-id dQw4w9WgXcQ --title "New title" --dry-run true
 bin/tuba analytics_traffic --start-date 2026-09-01 --end-date 2026-09-14 --video-id dQw4w9WgXcQ
 bin/tuba analytics_shorts --video-id dQw4w9WgXcQ --days 3
+bin/tuba bootstrap --profile new --file channel.json --dry-run true
 bin/tuba video_delete --ids a,b --confirm true
 bin/tuba whoami
 bin/tuba tools
