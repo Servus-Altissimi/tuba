@@ -41,7 +41,7 @@ describe("MCP tools", function()
       "upload_video", "video_check", "defaults_show", "defaults_set", "video_update", "video_localize",
       "caption_upload", "caption_list", "caption_delete", "comment_post", "comment_list", "comment_reply", "comment_moderate",
       "channel_update", "channel_banner_set", "playlist_create", "bootstrap", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
-      "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
+      "channel", "video_list", "playlist_items", "my_videos", "search", "video_categories", "languages", "analytics_report",
       "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "analytics_shorts", "whoami",
       "authorize", "profiles",
     }, names)

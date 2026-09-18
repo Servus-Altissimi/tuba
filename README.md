@@ -99,6 +99,7 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 | `video_list` | Metadata, status and statistics for any number of video ids | 1 per 50 |
 | `playlist_items` | Every item of a playlist, all pages | 1 per 50 |
 | `my_videos` | Every video on the channel, newest first, in one call | 1 + 2 per 50 |
+| `search` | search.list: query, published after, duration class, order; `stats` adds views, likes, duration. Honours `published_after`, which yt-dlp search cannot. | 100 |
 | `video_categories` | Assignable category ids for a region | 1 |
 | `languages` | BCP-47 codes YouTube accepts | 1 |
 | `analytics_report` | Any YouTube Analytics query: metrics, dimensions, filters, sort, max_results | 0 |

@@ -781,6 +781,60 @@ function M.register(srv)
   }
 
   srv:tool{
+    name = "search",
+    description = "search.list for videos: query, published after a date, duration class, order. Costs 100 quota " ..
+      "units per call (a hundredth of the day), so ask once with a good query. With stats, one videos.list " ..
+      "adds views, likes and duration. Honours published_after, which yt-dlp search cannot.",
+    input = S.obj({
+      q = S.str("Search terms"),
+      published_after = S.str("Only videos published after this, YYYY-MM-DD or RFC 3339"),
+      duration = S.enum({ "short", "medium", "long" }, "short: under 4 min; medium: 4 to 20; long: over 20"),
+      order = S.enum({ "date", "viewCount", "relevance", "rating" }, "Sort, default relevance"),
+      max = S.int("Results, up to 50, default 25"),
+      stats = S.bool("Also fetch views, likes and duration (1 more quota unit)"),
+    }, { "q" }),
+    handler = function(args)
+      local q = need_string(args, "q")
+      local after = args.published_after
+      if type(after) == "string" and after:match("^%d%d%d%d%-%d%d%-%d%d$") then after = after .. "T00:00:00Z" end
+      if after ~= nil and (type(after) ~= "string" or not after:match("^%d%d%d%d%-%d%d%-%d%dT")) then
+        fail("published_after must be YYYY-MM-DD or an RFC 3339 time")
+      end
+      local n = args.max or 25
+      if type(n) ~= "number" or n < 1 or n > 50 then fail("max must be between 1 and 50") end
+      local data = youtube.call("GET", "/search", {
+        part = "snippet", type = "video", q = q, publishedAfter = after, videoDuration = args.duration,
+        order = args.order, maxResults = n,
+      })
+      local out, ids = {}, {}
+      for _, item in ipairs(data.items or {}) do
+        local id = item.id and item.id.videoId
+        local sn = item.snippet or {}
+        if id then
+          ids[#ids + 1] = id
+          out[#out + 1] = { id = id, url = "https://youtu.be/" .. id, title = sn.title, channel = sn.channelTitle,
+            channel_id = sn.channelId, published_at = sn.publishedAt, description = sn.description }
+        end
+      end
+      local quota = 100
+      if args.stats == true and #ids > 0 then
+        quota = quota + 1
+        local by_id = {}
+        for _, v in ipairs(youtube.videos(ids, "contentDetails,statistics")) do by_id[v.id] = v end
+        for _, row in ipairs(out) do
+          local v = by_id[row.id]
+          if v then
+            row.views = tonumber(v.statistics and v.statistics.viewCount)
+            row.likes = tonumber(v.statistics and v.statistics.likeCount)
+            row.duration = v.contentDetails and v.contentDetails.duration
+          end
+        end
+      end
+      return { q = q, total = data.pageInfo and data.pageInfo.totalResults, results = youtube.array(out), quota_units = quota }
+    end,
+  }
+
+  srv:tool{
     name = "video_categories",
     description = "Assignable video categories (id + title) for a region. Use the id as category_id in upload_video.",
     input = S.obj({
