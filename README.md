@@ -48,6 +48,19 @@ bin/tuba profiles                 # every profile with its channel and whether t
 bin/tuba whoami --profile music
 ```
 
+`defaults.json` in the profile holds upload defaults (`category_id`,
+`language`, `contains_synthetic_media`, `made_for_kids`, `license`,
+`embeddable`, `notify_subscribers`, `playlist_id`, `hashtags_tail`).
+`upload_video` fills them in under the arguments you pass and `dry_run`
+lists which fields came from there under `from_defaults`; `hashtags_tail` is
+appended to the description. A channel whose every video is a synthetic voice sets `contains_synthetic_media` to `true` once and can never
+upload unlabelled:
+
+```sh
+bin/tuba defaults_set --profile main --key contains_synthetic_media --value true
+bin/tuba defaults_show --profile main
+```
+
 The Google consent screen is where a brand channel is picked. A second
 channel on the same Google account is a separate profile with its own token;
 the OAuth client is shared, so a new profile copies `client_secret.json`
@@ -64,7 +77,8 @@ claude mcp add tuba -- /path/to/tuba/bin/tuba
 
 | Tool | Purpose | Quota |
 |---|---|---|
-| `upload_video` | Upload a file with title, description, tags, category, language, privacy, schedule, license, kids/synthetic flags, recording date, thumbnail, playlist. `dry_run` returns the exact request instead of sending it. | 1600 |
+| `upload_video` | Upload a file with title, description, tags, category, language, privacy, schedule, license, kids/synthetic flags, recording date, thumbnail, playlist, the profile's defaults under all of it. `dry_run` returns the exact request instead of sending it. | 1600 |
+| `defaults_show`, `defaults_set` | Read or set one of the profile's upload defaults | 0 |
 | `video_update` | Change any of those fields on an existing video. Fetches the video, overwrites only what you pass, sends the rest back as it was. Tags you pass replace the list; tags you do not pass stay. `dry_run` returns the merged body and the changed fields. | 51 |
 | `video_delete` | Delete videos by id. Needs `confirm = true`. | 50 each |
 | `thumbnail_set` | Set a custom thumbnail from a .jpg/.png/.gif under 2 MB | 50 |

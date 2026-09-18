@@ -1,0 +1,40 @@
+local H = require("spec.helper")
+local config = require("tuba.config")
+
+describe("defaults_set and defaults_show", function()
+  local call = H.tools(before_each, after_each)
+  local dir, real_dir
+  before_each(function()
+    dir = H.tmpdir()
+    real_dir = config.dir
+    H.use_dir(dir)
+  end)
+  after_each(function()
+    config.dir = real_dir
+    os.execute("rm -rf '" .. dir .. "'")
+  end)
+
+  it("writes the file and reads it back, sending nothing", function()
+    local calls = H.fake_http({})
+    local r, out = call("defaults_set", { key = "contains_synthetic_media", value = "true" })
+    assert.is_nil(r.result.isError)
+    assert.same({ profile = "default", path = dir .. "/defaults.json", defaults = { contains_synthetic_media = true } }, out)
+    call("defaults_set", { key = "category_id", value = "24" })
+    local _, shown = call("defaults_show", {})
+    assert.same({ profile = "default", path = dir .. "/defaults.json", defaults = { contains_synthetic_media = true, category_id = "24" } }, shown)
+    assert.equal(0, #calls)
+    local _, empty = call("defaults_set", { key = "category_id", value = "" })
+    assert.same({ contains_synthetic_media = true }, empty.defaults)
+  end)
+
+  it("shows an empty object when there is no file", function()
+    local r = call("defaults_show", {})
+    assert.truthy(r.result.content[1].text:find('"defaults":{}', 1, true))
+  end)
+
+  it("rejects a key it does not know", function()
+    local r, text = call("defaults_set", { key = "title", value = "x" })
+    assert.is_true(r.result.isError)
+    assert.equal("key must be one of: " .. table.concat(require("tuba.defaults").ORDER, ", "), text)
+  end)
+end)

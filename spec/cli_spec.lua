@@ -49,7 +49,8 @@ describe("cli", function()
         assert.truthy(out:find(flag, 1, true), name .. " " .. flag)
       end
     end
-    assert.equal(20, n)
+    assert.equal(#srv.registry.tool_order, n)
+    assert.is_true(n >= 22)
   end)
 
   it("fails on unknown commands", function()

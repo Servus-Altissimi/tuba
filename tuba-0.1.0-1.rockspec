@@ -20,6 +20,7 @@ build = {
     ["tuba.auth"] = "src/tuba/auth.lua",
     ["tuba.cli"] = "src/tuba/cli.lua",
     ["tuba.config"] = "src/tuba/config.lua",
+    ["tuba.defaults"] = "src/tuba/defaults.lua",
     ["tuba.http"] = "src/tuba/http.lua",
     ["tuba.tools"] = "src/tuba/tools.lua",
     ["tuba.video"] = "src/tuba/video.lua",

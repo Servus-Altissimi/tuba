@@ -5,10 +5,13 @@ local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 
 describe("MCP tools", function()
-  local file, e
+  local file, e, dir
   local real = {}
   before_each(function()
     file = H.tmpfile("video", ".mp4")
+    dir = H.tmpdir()
+    real.dir = config.dir
+    H.use_dir(dir)
     e = tuba.server():engine()
     H.init(e)
     for _, k in ipairs({ "upload_video", "set_thumbnail", "add_to_playlist", "categories", "languages", "my_channel" }) do
@@ -18,6 +21,8 @@ describe("MCP tools", function()
   end)
   after_each(function()
     os.remove(file)
+    config.dir = real.dir
+    os.execute("rm -rf '" .. dir .. "'")
     for k, v in pairs(real) do
       if youtube[k] then youtube[k] = v end
     end
@@ -29,7 +34,7 @@ describe("MCP tools", function()
     local names = {}
     for i, t in ipairs(r.tools) do names[i] = t.name end
     assert.same({
-      "upload_video", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
+      "upload_video", "defaults_show", "defaults_set", "video_update", "video_delete", "thumbnail_set", "playlist_add", "playlist_item_delete",
       "channel", "video_list", "playlist_items", "my_videos", "video_categories", "languages", "analytics_report",
       "analytics_videos", "analytics_daily", "analytics_traffic", "analytics_retention", "whoami",
       "authorize", "profiles",
@@ -50,6 +55,21 @@ describe("MCP tools", function()
     assert.equal(5, out.size)
     assert.same({ snippet = { title = "Hi", tags = { "a", "b" } }, status = { privacyStatus = "unlisted" } }, out.body)
     assert.same({ part = "snippet,status" }, out.query)
+    assert.same({}, out.from_defaults)
+  end)
+
+  it("merges the profile's defaults under the arguments and says which", function()
+    require("tuba.defaults").save({ category_id = "24", contains_synthetic_media = true, made_for_kids = false,
+      language = "en", playlist_id = "PL1", notify_subscribers = false, hashtags_tail = "#main" })
+    local _, out = H.call(e, 3, "upload_video", {
+      file = file, title = "Hi", privacy = "public", language = "vi", description = "d", dry_run = true,
+    })
+    assert.same({ title = "Hi", description = "d\n\n#main", categoryId = "24", defaultLanguage = "vi",
+      defaultAudioLanguage = "vi" }, out.body.snippet)
+    assert.same({ privacyStatus = "public", containsSyntheticMedia = true, selfDeclaredMadeForKids = false }, out.body.status)
+    assert.same({ part = "snippet,status", notifySubscribers = "false" }, out.query)
+    assert.equal("PL1", out.playlist_id)
+    assert.same({ "category_id", "contains_synthetic_media", "made_for_kids", "notify_subscribers", "playlist_id", "hashtags_tail" }, out.from_defaults)
   end)
 
   it("uploads and reports id + url", function()
@@ -120,6 +140,6 @@ describe("MCP tools", function()
     youtube.my_channel = function() return { id = "UC1" } end
     local _, out = H.call(e, 12, "authorize", {})
     assert.is_true(logged)
-    assert.same({ authorized = true, profile = "default", dir = config.base() .. "/default", channel = { id = "UC1" } }, out)
+    assert.same({ authorized = true, profile = "default", dir = dir, channel = { id = "UC1" } }, out)
   end)
 end)

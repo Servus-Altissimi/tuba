@@ -5,6 +5,7 @@ local auth = require("tuba.auth")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 local video = require("tuba.video")
+local defaults = require("tuba.defaults")
 
 local S = mcp.schema
 local M = {}
@@ -98,6 +99,8 @@ local UPDATE_INPUT = S.obj(with(metadata_fields(), {
 local VIDEO_PARTS = "snippet,status,statistics,contentDetails"
 
 local function upload(args)
+  local from_defaults
+  args, from_defaults = defaults.apply(args)
   local plan = video.build(args)
   if args.dry_run == true then
     return {
@@ -108,6 +111,7 @@ local function upload(args)
       body = plan.body,
       thumbnail = plan.thumbnail,
       playlist_id = plan.playlist_id,
+      from_defaults = youtube.array(from_defaults),
     }
   end
   local res = youtube.upload_video(plan.body, plan.params, plan.file)
@@ -227,10 +231,33 @@ function M.register(srv)
   srv:tool{
     name = "upload_video",
     description = "Upload a video to the authorized YouTube channel with its metadata. " ..
-      "Sends exactly the fields given; nothing is added. Costs 1600 quota units. " ..
-      "Use dry_run to see the request first.",
+      "Sends exactly the fields given plus the profile's defaults.json under them; nothing else. " ..
+      "Costs 1600 quota units. Use dry_run to see the request first and which fields came from defaults.",
     input = UPLOAD_INPUT,
     handler = upload,
+  }
+
+  srv:tool{
+    name = "defaults_show",
+    description = "The profile's upload defaults (defaults.json): " .. table.concat(defaults.ORDER, ", ") ..
+      ". upload_video fills these in under the arguments it is given; hashtags_tail is appended to the description.",
+    input = S.obj({}),
+    handler = function()
+      return { profile = config.profile(), path = config.defaults_path(), defaults = youtube.object(defaults.load()) }
+    end,
+  }
+
+  srv:tool{
+    name = "defaults_set",
+    description = "Set one upload default for the profile; an empty value removes it. Booleans as true/false.",
+    input = S.obj({
+      key = S.enum(defaults.ORDER, "Which default"),
+      value = S.str("The value; empty removes the key"),
+    }, { "key" }),
+    handler = function(args)
+      local t = defaults.set(need_string(args, "key"), args.value)
+      return { profile = config.profile(), path = config.defaults_path(), defaults = youtube.object(t) }
+    end,
   }
 
   srv:tool{
