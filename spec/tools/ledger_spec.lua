@@ -52,6 +52,26 @@ describe("ledger and quota tools", function()
     assert.same({ time = "2026-09-18T12:00:00Z", profile = "default", tool = "channel", kind = "read", quota_units = 1 }, l[1])
   end)
 
+  it("counts what a failed call cost", function()
+    H.fake_http({
+      H.json_response(200, { items = { { id = "v1", snippet = {}, status = {} } } }),
+      H.json_response(403, { error = { message = "no" } }),
+    })
+    local r = call("video_update", { video_id = "v1", title = "x" })
+    assert.is_true(r.result.isError)
+    assert.same({ time = "2026-09-18T12:00:00Z", profile = "default", tool = "video_update", kind = "write", quota_units = 51,
+      failed = true, id = "v1", title = "x", body_hash = ledger.fnv1a('{"title":"x","video_id":"v1"}') }, lines()[1])
+    local _, q = call("quota", {})
+    assert.equal(51, q.used)
+  end)
+
+  it("refuses a flag that is not a boolean instead of ignoring it", function()
+    local calls = H.fake_http({})
+    local _, text = call("video_update", { video_id = "v1", title = "x", dry_run = "true" })
+    assert.equal("dry_run must be true or false", text)
+    assert.equal(0, #calls)
+  end)
+
   it("names every deleted id in one line", function()
     H.fake_http({ { status = 204, headers = {}, body = "" }, { status = 204, headers = {}, body = "" } })
     local _, _, units = call("video_delete", { ids = { "a", "b" }, confirm = true })

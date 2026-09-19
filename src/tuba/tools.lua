@@ -43,17 +43,27 @@ local function wrap(t)
       fail("profile must be a plain name such as main")
     end
     local prev = config.current
+    -- a dry_run of "true" must never pass for a real run
+    for name, schema in pairs(t.input.properties) do
+      local v = args[name]
+      if schema.type == "boolean" and v ~= nil and v ~= json.null and type(v) ~= "boolean" then
+        fail(name .. " must be true or false")
+      end
+    end
     config.current = profile
     youtube.spent = 0
     local ok, res = pcall(handler, args, ctx)
     local units = youtube.spent
-    if ok and type(res) == "table" then
-      res.quota_units = units
-      local sent = res.dry_run ~= true and args.dry_run ~= true
-      if sent and (t.write or units > 0) then
-        local entry = { profile = config.profile(), tool = t.name, kind = t.write and "write" or "read", quota_units = units }
+    if type(res) == "table" then res.quota_units = units end
+    -- a call that failed halfway still cost its units and may have changed something
+    if not ok or type(res) == "table" then
+      local result = ok and res or {}
+      local sent = result.dry_run ~= true and args.dry_run ~= true
+      if sent and (units > 0 or (ok and t.write)) then
+        local entry = { profile = config.profile(), tool = t.name, kind = t.write and "write" or "read", quota_units = units,
+          failed = not ok or nil }
         if t.write then
-          local what = record(t, args, res)
+          local what = record(t, args, result)
           entry.id, entry.title = what.id, what.title
           local hashed = {}
           for k, v in pairs(args) do
