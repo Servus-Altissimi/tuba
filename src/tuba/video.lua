@@ -138,7 +138,11 @@ function M.apply(a, body)
     snippet.defaultAudioLanguage = a.audio_language
   end
 
-  if a.privacy ~= nil then status.privacyStatus = one_of(M.PRIVACY, a.privacy, "privacy") end
+  if a.privacy ~= nil then
+    status.privacyStatus = one_of(M.PRIVACY, a.privacy, "privacy")
+    -- only a private video can carry a schedule
+    if a.privacy ~= "private" then status.publishAt = nil end
+  end
   if a.publish_at ~= nil then
     if status.privacyStatus ~= "private" then
       fail("publish_at requires privacy = private; YouTube makes the video public at that time")
@@ -223,9 +227,25 @@ local function copy(v)
   return setmetatable(out, getmetatable(v))
 end
 
--- The videos.update body for a fetched video: its snippet and status copied
--- whole, then only the fields given written over them. `parts` is the part
--- list for both the GET and the PUT.
+local PARTS = {
+  snippet = { "title", "description", "tags", "category_id", "language", "audio_language" },
+  status = { "privacy", "publish_at", "license", "embeddable", "public_stats_viewable", "made_for_kids",
+    "contains_synthetic_media" },
+  recordingDetails = { "recording_date" },
+}
+
+-- the parts of a video that the given fields belong to
+function M.parts(a)
+  local out = {}
+  for _, part in ipairs({ "snippet", "status", "recordingDetails" }) do
+    for _, field in ipairs(PARTS[part]) do
+      if a[field] ~= nil then out[#out + 1] = part break end
+    end
+  end
+  return out
+end
+
+-- a fetched video's parts, copied whole, with the given fields written over them
 function M.merge(item, args)
   local a = M.given(args)
   local body = {
@@ -234,10 +254,7 @@ function M.merge(item, args)
     status = copy(item.status) or {},
     recordingDetails = copy(item.recordingDetails),
   }
-  M.apply(a, body)
-  local parts = { "snippet", "status" }
-  if a.recording_date ~= nil then parts[#parts + 1] = "recordingDetails" end
-  return body, table.concat(parts, ",")
+  return M.apply(a, body)
 end
 
 local function same(x, y)

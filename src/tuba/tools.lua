@@ -219,13 +219,24 @@ end
 local function update(args)
   local a = video.given(args)
   local id = need_string(a, "video_id")
-  local parts = a.recording_date ~= nil and "snippet,status,recordingDetails" or "snippet,status"
-  local data = youtube.call("GET", "/videos", { id = id, part = parts })
+  local parts = video.parts(a)
+  if #parts == 0 then fail("give at least one field to change") end
+  local fetch = a.recording_date ~= nil and "snippet,status,recordingDetails" or "snippet,status"
+  local data = youtube.call("GET", "/videos", { id = id, part = fetch })
   local item = data.items and data.items[1]
   if not item then fail("No video with id " .. id .. " on this channel") end
   local before = video.merge(item, {})
-  local body = video.merge(item, a)
-  local changes = video.diff(before, body)
+  local merged = video.merge(item, a)
+  local changes = video.diff(before, merged)
+  -- a part that is sent replaces the whole part, so leave the untouched ones out
+  local body = { id = merged.id }
+  for _, part in ipairs(parts) do body[part] = merged[part] end
+  parts = table.concat(parts, ",")
+  local warnings
+  if body.status and body.status.containsSyntheticMedia == nil then
+    warnings = youtube.array({ "YouTube did not say whether this video has the altered-content label, and changing " ..
+      "its status can drop it; pass contains_synthetic_media = true if it is labelled" })
+  end
   if a.dry_run == true then
     return {
       dry_run = true,
@@ -234,10 +245,14 @@ local function update(args)
       query = { part = parts },
       body = body,
       changes = changes,
+      warnings = warnings,
     }
   end
   local res = youtube.call("PUT", "/videos", { part = parts }, body)
-  return { id = res.id or id, changes = changes, video = video.summary(res) }
+  for part, v in pairs(merged) do
+    if res[part] == nil then res[part] = v end
+  end
+  return { id = res.id, changes = changes, video = video.summary(res), warnings = warnings }
 end
 
 -- summaries in the order of ids, plus the ids YouTube did not return
@@ -373,8 +388,8 @@ function M.register(srv)
   srv:tool{
     name = "video_update",
     write = true,
-    description = "Change a video's metadata: fetches its snippet and status, overwrites only the fields " ..
-      "given, sends the rest back unchanged. Tags given replace the list; tags not given stay as they were. " ..
+    description = "Change a video's metadata: fetches it, overwrites only the fields given, and sends back only the " ..
+      "parts (snippet, status, recordingDetails) they belong to. Making a scheduled video public or unlisted drops its schedule. Tags given replace the list; tags not given stay as they were. " ..
       "Costs 51 quota units. dry_run returns the merged body and the changed fields.",
     input = UPDATE_INPUT,
     handler = update,

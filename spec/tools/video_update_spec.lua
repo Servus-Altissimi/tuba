@@ -28,7 +28,7 @@ end
 describe("video_update", function()
   local call = H.tools(before_each, after_each)
 
-  it("GETs snippet and status, PUTs them back whole with only the given fields changed", function()
+  it("PUTs back the fetched parts with only the given fields changed", function()
     local item = fetched()
     local calls = H.fake_http({
       H.json_response(200, { items = { item } }),
@@ -49,14 +49,46 @@ describe("video_update", function()
     local expected = fetched_body(fetched())
     expected.snippet.title = "New title"
     expected.status.privacyStatus = "public"
+    expected.status.publishAt = nil
     assert.same(expected, put.body)
     assert.same({
       { field = "snippet.title", from = "Old title", to = "New title" },
       { field = "status.privacyStatus", from = "private", to = "public" },
+      { field = "status.publishAt", from = "2026-10-01T12:00:00Z" },
     }, out.changes)
     assert.equal("v1", out.id)
     assert.equal("New title", out.video.title)
     assert.equal("public", out.video.privacy)
+  end)
+
+  it("sends only the part it changes, so a label YouTube did not return survives", function()
+    local item = fetched()
+    item.status.containsSyntheticMedia = nil
+    local calls = H.fake_http({
+      H.json_response(200, { items = { item } }),
+      function(req) return H.json_response(200, H.shape(req).body) end,
+    })
+    local _, out = call("video_update", { video_id = "v1", title = "New title" })
+    local put = H.shape(calls[2])
+    assert.same({ part = "snippet" }, put.query)
+    assert.is_nil(put.body.status)
+    assert.equal("private", out.video.privacy)
+    assert.is_nil(out.warnings)
+  end)
+
+  it("warns when a status change may drop the altered-content label", function()
+    local item = fetched()
+    item.status.containsSyntheticMedia = nil
+    H.fake_http({ H.json_response(200, { items = { item } }) })
+    local _, out = call("video_update", { video_id = "v1", embeddable = false, dry_run = true })
+    assert.same({ part = "status" }, out.query)
+    assert.truthy(out.warnings[1]:find("contains_synthetic_media", 1, true))
+  end)
+
+  it("needs a field to change", function()
+    H.fake_http({})
+    local _, text = call("video_update", { video_id = "v1" })
+    assert.equal("give at least one field to change", text)
   end)
 
   it("keeps the existing tag list when tags are not passed", function()
