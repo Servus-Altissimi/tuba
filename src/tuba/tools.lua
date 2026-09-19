@@ -687,6 +687,15 @@ function M.register(srv)
     }, { "file" }),
     handler = function(args)
       local plan = read_json(need_string(args, "file"), "bootstrap plan")
+      if type(plan.playlists) == "table" then
+        for _, p in ipairs(plan.playlists) do need_string(p, "title") end
+      end
+      if type(plan.defaults) == "table" then
+        for k, v in pairs(plan.defaults) do
+          if not defaults.KEYS[k] then fail("defaults: unknown key " .. tostring(k)) end
+          if type(v) ~= defaults.KEYS[k] then fail("defaults: " .. k .. " must be a " .. defaults.KEYS[k]) end
+        end
+      end
       local dry = args.dry_run == true
       local out = { profile = config.profile(), dir = config.dir(), dry_run = dry or nil }
       if not auth.status().authorized then
@@ -717,10 +726,6 @@ function M.register(srv)
         local d = {}
         for k, v in pairs(plan.defaults) do d[k] = v end
         if d.playlist_id and by_title[d.playlist_id] then d.playlist_id = by_title[d.playlist_id] end
-        for k, v in pairs(d) do
-          if not defaults.KEYS[k] then fail("defaults: unknown key " .. tostring(k)) end
-          if type(v) ~= defaults.KEYS[k] then fail("defaults: " .. k .. " must be a " .. defaults.KEYS[k]) end
-        end
         if not dry then defaults.save(d) end
         out.defaults = youtube.object(d)
         out.defaults_path = config.defaults_path()
