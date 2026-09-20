@@ -1,5 +1,3 @@
--- Google OAuth 2.0 for an installed app: loopback redirect, offline refresh
--- token, tokens cached on disk. Nothing here talks to YouTube itself.
 local json = require("dkjson")
 local socket = require("socket")
 local http = require("tuba.http")

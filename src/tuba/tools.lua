@@ -1,4 +1,3 @@
--- MCP tools. Each handler returns a plain table; RocksMCP encodes it.
 local mcp = require("rocksmcp")
 local json = require("dkjson")
 local auth = require("tuba.auth")
@@ -9,13 +8,13 @@ local defaults = require("tuba.defaults")
 local check = require("tuba.check")
 local analytics = require("tuba.analytics")
 local ledger = require("tuba.ledger")
+local util = require("tuba.util")
 
 local S = mcp.schema
+local fail, copy = util.fail, util.copy
 local M = {}
 
 M.READ_BACK_DELAY = 5
-
-local function fail(msg) error(msg, 0) end
 
 local PROFILE = S.str("Profile: the directory under ~/.config/tuba holding this channel's credentials; " ..
   "default $TUBA_PROFILE, else \"default\"")
@@ -36,17 +35,15 @@ end
 local function wrap(t)
   local handler = t.handler
   return function(args, ctx)
-    local profile = args.profile
-    if profile == nil or profile == json.null then
-      profile = nil
-    elseif not config.valid_profile(profile) then
-      fail("profile must be a plain name such as main")
+    local profile = util.given(args.profile)
+    if profile ~= nil and not config.valid_profile(profile) then
+      fail(config.BAD_PROFILE)
     end
     local prev = config.current
     -- a dry_run of "true" must never pass for a real run
     for name, schema in pairs(t.input.properties) do
-      local v = args[name]
-      if schema.type == "boolean" and v ~= nil and v ~= json.null and type(v) ~= "boolean" then
+      local v = util.given(args[name])
+      if schema.type == "boolean" and v ~= nil and type(v) ~= "boolean" then
         fail(name .. " must be true or false")
       end
     end
@@ -96,9 +93,18 @@ local function need_ids(args, key)
 end
 
 local function confirmed(args, tool)
-  if args.confirm ~= true then
+  if args.dry_run ~= true and args.confirm ~= true then
     fail(tool .. " needs confirm = true; a delete cannot be undone")
   end
+end
+
+-- one Data API write: sent and shaped by done(response), or shown on a dry run
+local function write(args, req, done)
+  if args.dry_run == true then
+    req.dry_run = true
+    return req
+  end
+  return done(youtube.call(req.method, req.path, req.query, req.body))
 end
 
 -- the metadata fields videos.insert and videos.update share
@@ -247,22 +253,13 @@ local function update(args)
     warnings = youtube.array({ "YouTube did not say whether this video has the altered-content label, and changing " ..
       "its status can drop it; pass contains_synthetic_media = true if it is labelled" })
   end
-  if a.dry_run == true then
-    return {
-      dry_run = true,
-      method = "PUT",
-      path = "/videos",
-      query = { part = parts },
-      body = body,
-      changes = changes,
-      warnings = warnings,
-    }
-  end
-  local res = youtube.call("PUT", "/videos", { part = parts }, body)
-  for part, v in pairs(merged) do
-    if res[part] == nil then res[part] = v end
-  end
-  return { id = res.id, changes = changes, video = video.summary(res), warnings = warnings }
+  return write(a, { method = "PUT", path = "/videos", query = { part = parts }, body = body, changes = changes,
+    warnings = warnings }, function(res)
+    for part, v in pairs(merged) do
+      if res[part] == nil then res[part] = v end
+    end
+    return { id = res.id, changes = changes, video = video.summary(res), warnings = warnings }
+  end)
 end
 
 -- summaries in the order of ids, plus the ids YouTube did not return
@@ -278,15 +275,6 @@ local function summaries(ids)
     end
   end
   return youtube.array(videos), #missing > 0 and youtube.array(missing) or nil
-end
-
-local ANALYTICS_NOTE = analytics.NOTE
-
-local function copy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}
-  for k, x in pairs(v) do out[k] = copy(x) end
-  return setmetatable(out, getmetatable(v))
 end
 
 local BRANDING = { description = "description", keywords = "keywords", country = "country", language = "defaultLanguage" }
@@ -314,26 +302,23 @@ local function channel_update(a)
   end
   table.sort(changes, function(x, y) return x.field < y.field end)
   local body = { id = ch.id, brandingSettings = branding }
-  if a.dry_run == true then
-    return { dry_run = true, method = "PUT", path = "/channels", query = { part = "brandingSettings" }, body = body,
-      changes = youtube.array(changes) }
-  end
-  local res = youtube.call("PUT", "/channels", { part = "brandingSettings" }, body)
-  local out = res.brandingSettings and res.brandingSettings.channel or branding.channel
-  return { id = res.id or ch.id, description = out.description, keywords = out.keywords, country = out.country,
-    language = out.defaultLanguage, changes = youtube.array(changes) }
+  changes = youtube.array(changes)
+  return write(a, { method = "PUT", path = "/channels", query = { part = "brandingSettings" }, body = body,
+    changes = changes }, function(res)
+    local out = res.brandingSettings and res.brandingSettings.channel or branding.channel
+    return { id = res.id or ch.id, description = out.description, keywords = out.keywords, country = out.country,
+      language = out.defaultLanguage, changes = changes }
+  end)
 end
 
 local function playlist_create(a)
   local title = need_string(a, "title")
   local body = { snippet = { title = title, description = a.description }, status = { privacyStatus = a.privacy or "public" } }
-  if a.dry_run == true then
-    return { dry_run = true, method = "POST", path = "/playlists", query = { part = "snippet,status" }, body = body }
-  end
-  local res = youtube.call("POST", "/playlists", { part = "snippet,status" }, body)
-  return { id = res.id, title = res.snippet and res.snippet.title or title,
-    privacy = res.status and res.status.privacyStatus or body.status.privacyStatus,
-    url = res.id and ("https://www.youtube.com/playlist?list=" .. res.id) or nil }
+  return write(a, { method = "POST", path = "/playlists", query = { part = "snippet,status" }, body = body }, function(res)
+    return { id = res.id, title = res.snippet and res.snippet.title or title,
+      privacy = res.status and res.status.privacyStatus or body.status.privacyStatus,
+      url = res.id and ("https://www.youtube.com/playlist?list=" .. res.id) or nil }
+  end)
 end
 
 local function preset_input(extra, required)
@@ -453,15 +438,14 @@ function M.register(srv)
         body.snippet = snippet
         parts = "snippet,localizations"
       end
-      if a.dry_run == true then
-        return { dry_run = true, method = "PUT", path = "/videos", query = { part = parts }, body = body, changes = youtube.array(changes) }
-      end
-      local res = youtube.call("PUT", "/videos", { part = parts }, body)
-      local languages = {}
-      for lang in pairs(res.localizations or body.localizations) do languages[#languages + 1] = lang end
-      table.sort(languages)
-      return { id = res.id or id, default_language = snippet.defaultLanguage, languages = youtube.array(languages),
-        changes = youtube.array(changes) }
+      changes = youtube.array(changes)
+      return write(a, { method = "PUT", path = "/videos", query = { part = parts }, body = body, changes = changes }, function(res)
+        local languages = {}
+        for lang in pairs(res.localizations or body.localizations) do languages[#languages + 1] = lang end
+        table.sort(languages)
+        return { id = res.id or id, default_language = snippet.defaultLanguage, languages = youtube.array(languages),
+          changes = changes }
+      end)
     end,
   }
 
@@ -520,12 +504,8 @@ function M.register(srv)
     }, { "id" }),
     handler = function(args)
       local id = need_string(args, "id")
-      if args.dry_run == true then
-        return { dry_run = true, method = "DELETE", path = "/captions", query = { id = id } }
-      end
       confirmed(args, "caption_delete")
-      youtube.call("DELETE", "/captions", { id = id })
-      return { deleted = id }
+      return write(args, { method = "DELETE", path = "/captions", query = { id = id } }, function() return { deleted = id } end)
     end,
   }
 
@@ -542,12 +522,10 @@ function M.register(srv)
     handler = function(args)
       local id, text = need_string(args, "video_id"), need_string(args, "text")
       local body = { snippet = { videoId = id, topLevelComment = { snippet = { textOriginal = text } } } }
-      if args.dry_run == true then
-        return { dry_run = true, method = "POST", path = "/commentThreads", query = { part = "snippet" }, body = body }
-      end
-      local res = youtube.call("POST", "/commentThreads", { part = "snippet" }, body)
-      local top = res.snippet and res.snippet.topLevelComment or {}
-      return { id = res.id, comment_id = top.id, video_id = id, text = top.snippet and top.snippet.textOriginal or text }
+      return write(args, { method = "POST", path = "/commentThreads", query = { part = "snippet" }, body = body }, function(res)
+        local top = res.snippet and res.snippet.topLevelComment or {}
+        return { id = res.id, comment_id = top.id, video_id = id, text = top.snippet and top.snippet.textOriginal or text }
+      end)
     end,
   }
 
@@ -597,11 +575,9 @@ function M.register(srv)
     handler = function(args)
       local parent, text = need_string(args, "comment_id"), need_string(args, "text")
       local body = { snippet = { parentId = parent, textOriginal = text } }
-      if args.dry_run == true then
-        return { dry_run = true, method = "POST", path = "/comments", query = { part = "snippet" }, body = body }
-      end
-      local res = youtube.call("POST", "/comments", { part = "snippet" }, body)
-      return { id = res.id, parent_id = parent, text = res.snippet and res.snippet.textOriginal or text }
+      return write(args, { method = "POST", path = "/comments", query = { part = "snippet" }, body = body }, function(res)
+        return { id = res.id, parent_id = parent, text = res.snippet and res.snippet.textOriginal or text }
+      end)
     end,
   }
 
@@ -618,11 +594,8 @@ function M.register(srv)
     handler = function(args)
       local id, status = need_string(args, "comment_id"), need_string(args, "status")
       local query = { id = id, moderationStatus = status }
-      if args.dry_run == true then
-        return { dry_run = true, method = "POST", path = "/comments/setModerationStatus", query = query }
-      end
-      youtube.call("POST", "/comments/setModerationStatus", query)
-      return { comment_id = id, status = status }
+      return write(args, { method = "POST", path = "/comments/setModerationStatus", query = query },
+        function() return { comment_id = id, status = status } end)
     end,
   }
 
@@ -805,14 +778,10 @@ function M.register(srv)
     }, { "playlist_id", "video_id" }),
     handler = function(args)
       local pl, id = need_string(args, "playlist_id"), need_string(args, "video_id")
-      if args.dry_run == true then
-        return {
-          dry_run = true, method = "POST", path = "/playlistItems", query = { part = "snippet" },
-          body = youtube.playlist_item_body(pl, id),
-        }
-      end
-      local res = youtube.add_to_playlist(pl, id)
-      return { id = res.id, playlist_id = pl, video_id = id, position = res.snippet and res.snippet.position }
+      return write(args, { method = "POST", path = "/playlistItems", query = { part = "snippet" },
+        body = youtube.playlist_item_body(pl, id) }, function(res)
+        return { id = res.id, playlist_id = pl, video_id = id, position = res.snippet and res.snippet.position }
+      end)
     end,
   }
 
@@ -828,12 +797,8 @@ function M.register(srv)
     }, { "id" }),
     handler = function(args)
       local id = need_string(args, "id")
-      if args.dry_run == true then
-        return { dry_run = true, method = "DELETE", path = "/playlistItems", query = { id = id } }
-      end
       confirmed(args, "playlist_item_delete")
-      youtube.call("DELETE", "/playlistItems", { id = id })
-      return { deleted = id }
+      return write(args, { method = "DELETE", path = "/playlistItems", query = { id = id } }, function() return { deleted = id } end)
     end,
   }
 
@@ -959,7 +924,7 @@ function M.register(srv)
   srv:tool{
     name = "analytics_report",
     description = "A YouTube Analytics query for the authorized channel (ids=channel==MINE). " ..
-      "Returns column names and rows. " .. ANALYTICS_NOTE,
+      "Returns column names and rows. " .. analytics.NOTE,
     input = S.obj({
       start_date = S.str("First day, YYYY-MM-DD"),
       end_date = S.str("Last day, YYYY-MM-DD"),
@@ -978,7 +943,7 @@ function M.register(srv)
   srv:tool{
     name = "analytics_videos",
     description = "Views, engaged views, stayed_ratio (engagedViews / views), average view percentage and " ..
-      "duration, likes per video, most viewed first. " .. ANALYTICS_NOTE,
+      "duration, likes per video, most viewed first. " .. analytics.NOTE,
     input = preset_input({ max_results = S.int("Maximum videos, up to 200 (the default; the API requires it for a per-video report)") }),
     handler = function(args)
       -- dimensions=video is rejected without maxResults unless filtered to one video
@@ -990,7 +955,7 @@ function M.register(srv)
   srv:tool{
     name = "analytics_daily",
     description = "Views, engaged views, stayed_ratio, minutes watched and subscribers gained per day, " ..
-      "for the channel or one video. " .. ANALYTICS_NOTE,
+      "for the channel or one video. " .. analytics.NOTE,
     input = preset_input(),
     handler = analytics.daily,
   }
@@ -999,14 +964,14 @@ function M.register(srv)
     name = "analytics_traffic",
     description = "Views and engaged views per traffic source type, for the channel or one video. With source, " ..
       "the detail behind that one type (search terms for YT_SEARCH, channels for YT_CHANNEL, sounds for " ..
-      "SOUND_PAGE...), top 25; the API offers no detail for SHORTS. " .. ANALYTICS_NOTE,
+      "SOUND_PAGE...), top 25; the API offers no detail for SHORTS. " .. analytics.NOTE,
     input = preset_input({ source = S.enum(analytics.DETAIL_SOURCES, "One traffic source type to break down") }),
     handler = analytics.traffic,
   }
 
   srv:tool{
     name = "analytics_retention",
-    description = "Audience retention of one video: watch ratio at each elapsed-time ratio. " .. ANALYTICS_NOTE,
+    description = "Audience retention of one video: watch ratio at each elapsed-time ratio. " .. analytics.NOTE,
     input = preset_input(nil, { "start_date", "end_date", "video_id" }),
     handler = function(args)
       need_string(args, "video_id")
@@ -1018,7 +983,7 @@ function M.register(srv)
     name = "analytics_shorts",
     description = "The verdict on one Short over its last N days (default 7): per day views, engaged views, " ..
       "stayed_ratio, average view percentage and duration, likes, shares, comments; totals; views per traffic " ..
-      "source and shorts_share, the fraction the Shorts feed sent. Two Analytics queries. " .. ANALYTICS_NOTE,
+      "source and shorts_share, the fraction the Shorts feed sent. Two Analytics queries. " .. analytics.NOTE,
     input = S.obj({
       video_id = S.str("The video"),
       days = S.int("How many days back from today, default 7"),

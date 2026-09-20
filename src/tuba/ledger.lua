@@ -1,8 +1,5 @@
--- The profile's record of what tuba sent: one JSON line per call that cost
--- quota or changed something, in <profile>/ledger.jsonl. Writes carry the
--- id, title and a hash of the arguments; everything carries its quota units,
--- which is what the daily quota is summed from. YouTube's quota day is
--- midnight Pacific time, so the day arithmetic here is Pacific.
+-- One JSON line per call that cost quota or changed something. The quota day
+-- starts at midnight Pacific time, hence the calendar below.
 local json = require("dkjson")
 local config = require("tuba.config")
 

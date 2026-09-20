@@ -1,4 +1,3 @@
--- Terminal front end over the same tools the MCP server exposes.
 local json = require("dkjson")
 local tuba = require("tuba")
 
@@ -83,7 +82,7 @@ function M.run(argv, out, err)
     local ok, res = pcall(function()
       local opts = M.parse({ profile = { type = "string" } }, argv, 2)
       if opts.profile and not config.valid_profile(opts.profile) then
-        error("profile must be a plain name such as main", 0)
+        error(config.BAD_PROFILE, 0)
       end
       config.current = opts.profile
       require("tuba.auth").login()

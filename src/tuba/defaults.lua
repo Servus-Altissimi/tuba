@@ -1,10 +1,10 @@
--- Upload defaults per profile: defaults.json in the profile directory.
--- upload_video merges them under the arguments it was given, so a channel
--- whose every video is a synthetic voice can carry
--- contains_synthetic_media = true and never go up unlabelled.
+-- Upload defaults per profile, so that a channel can, for example, never forget
+-- its altered-content label.
 local json = require("dkjson")
 local config = require("tuba.config")
+local util = require("tuba.util")
 
+local fail, given = util.fail, util.given
 local M = {}
 
 -- key -> JSON type; hashtags_tail is text appended to the description
@@ -23,13 +23,6 @@ M.ORDER = {
   "category_id", "language", "contains_synthetic_media", "made_for_kids", "license",
   "embeddable", "notify_subscribers", "playlist_id", "hashtags_tail",
 }
-
-local function fail(msg) error(msg, 0) end
-
-local function given(v)
-  if v == nil or v == json.null then return nil end
-  return v
-end
 
 function M.load()
   local path = config.defaults_path()

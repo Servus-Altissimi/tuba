@@ -1,11 +1,10 @@
--- Video metadata: the exact videos.insert request from upload arguments, the
--- merged videos.update body from a fetched video plus the fields given, and
--- the flat summary of a video resource. Pure apart from stat-ing files, so
--- every result can be printed before anything is sent.
+-- Builds requests without sending them, so each one can be shown first.
 local json = require("dkjson")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
+local util = require("tuba.util")
 
+local fail, given, copy = util.fail, util.given, util.copy
 local M = {}
 
 M.PRIVACY = { "public", "unlisted", "private" }
@@ -13,13 +12,6 @@ M.LICENSE = { "youtube", "creativeCommon" }
 M.TITLE_MAX = 100
 M.DESCRIPTION_MAX = 5000
 M.TAGS_MAX = 500
-
-local function given(v)
-  if v == nil or v == json.null then return nil end
-  return v
-end
-
-local function fail(msg) error(msg, 0) end
 
 local function chars(s)
   return utf8.len(s) or #s
@@ -218,13 +210,6 @@ function M.build(args)
     thumbnail = thumbnail,
     playlist_id = playlist_id,
   }
-end
-
-local function copy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}
-  for k, x in pairs(v) do out[k] = copy(x) end
-  return setmetatable(out, getmetatable(v))
 end
 
 local PARTS = {

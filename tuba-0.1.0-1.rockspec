@@ -1,9 +1,10 @@
 package = "tuba"
 version = "0.1.0-1"
-source = { url = "git+https://example.invalid/tuba.git" }
+source = { url = "git+https://github.com/Servus-Altissimi/tuba.git" }
 description = {
   summary = "YouTube from the terminal and from an MCP client, in Lua",
   detailed = "MCP server (RocksMCP) and CLI for YouTube: uploads with their full metadata, updates, listings, playlists and Analytics API reports. Sends exactly what you give it.",
+  homepage = "https://github.com/Servus-Altissimi/tuba",
   license = "MIT",
 }
 dependencies = {
@@ -26,6 +27,7 @@ build = {
     ["tuba.http"] = "src/tuba/http.lua",
     ["tuba.ledger"] = "src/tuba/ledger.lua",
     ["tuba.tools"] = "src/tuba/tools.lua",
+    ["tuba.util"] = "src/tuba/util.lua",
     ["tuba.video"] = "src/tuba/video.lua",
     ["tuba.youtube"] = "src/tuba/youtube.lua",
   },

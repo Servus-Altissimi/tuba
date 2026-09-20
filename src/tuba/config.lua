@@ -1,15 +1,10 @@
--- Where tuba keeps its credentials. One directory per profile under the base
--- ($XDG_CONFIG_HOME/tuba or ~/.config/tuba), three files:
---   client_secret.json   OAuth client from Google Cloud console (you supply it)
---   youtube.token.json   access + refresh token written by `tuba auth`
---   defaults.json        upload defaults for that channel (see tuba.profile)
--- The profile is the running tool's `profile` argument, else $TUBA_PROFILE,
--- else "default". $TUBA_DIR names a profile directory outright and wins over
--- the environment default; an explicit profile argument wins over both.
+-- One directory per profile. A profile argument wins over $TUBA_DIR, which wins
+-- over $TUBA_PROFILE.
 local M = {}
 
 M.VERSION = "0.1.0"
 M.DEFAULT_PROFILE = "default"
+M.BAD_PROFILE = "profile must be a plain name such as main"
 
 -- set by the tool wrapper for the duration of one call
 M.current = nil

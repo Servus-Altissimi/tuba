@@ -1,7 +1,7 @@
--- YouTube Analytics API v2 queries for the authorized channel. Every result
--- is { columns, rows, note }: column names, rows as arrays, and the note that
--- days are Pacific time and the data lags.
+-- Every report is { columns, rows, note }, with the rows as arrays.
+local json = require("dkjson")
 local youtube = require("tuba.youtube")
+local fail = require("tuba.util").fail
 
 local M = {}
 
@@ -14,8 +14,6 @@ M.DETAIL_SOURCES = {
   "ADVERTISING", "CAMPAIGN_CARD", "END_SCREEN", "EXT_URL", "HASHTAGS", "NOTIFICATION",
   "RELATED_VIDEO", "SOUND_PAGE", "SUBSCRIBER", "VIDEO_REMIXES", "YT_CHANNEL", "YT_OTHER_PAGE", "YT_SEARCH",
 }
-
-local function fail(msg) error(msg, 0) end
 
 function M.date(v, name)
   if type(v) ~= "string" or not v:match("^%d%d%d%d%-%d%d%-%d%d$") then
@@ -60,18 +58,19 @@ function M.column(result, name)
   return nil
 end
 
--- append `name` = rows[num] / rows[den] (4 decimals; null when den is 0)
+-- n / d to 4 decimals, null when d is 0 or either is missing
+local function share(n, d)
+  if not n or not d or d <= 0 then return json.null end
+  return math.floor(n / d * 10000 + 0.5) / 10000
+end
+
+-- append a column `name` holding num / den
 function M.ratio(result, name, num, den)
   local n, d = M.column(result, num), M.column(result, den)
   if not n or not d then return result end
   result.columns[#result.columns + 1] = name
   for _, row in ipairs(result.rows) do
-    local x, y = tonumber(row[n]), tonumber(row[d])
-    if x and y and y > 0 then
-      row[#row + 1] = math.floor(x / y * 10000 + 0.5) / 10000
-    else
-      row[#row + 1] = require("dkjson").null
-    end
+    row[#row + 1] = share(tonumber(row[n]), tonumber(row[d]))
   end
   return result
 end
@@ -135,8 +134,6 @@ function M.retention(q)
   }
 end
 
--- The 24 h verdict: one video, the last `days` days, per-day rows plus
--- totals and the share of its views the Shorts feed sent.
 function M.shorts(video_id, days)
   local first, last = M.window(days)
   local daily = M.ratio(M.report{
@@ -163,13 +160,13 @@ function M.shorts(video_id, days)
     totals = {
       views = views,
       engagedViews = engaged,
-      stayed_ratio = views > 0 and math.floor(engaged / views * 10000 + 0.5) / 10000 or require("dkjson").null,
+      stayed_ratio = share(engaged, views),
       likes = M.sum(daily, "likes"),
       shares = M.sum(daily, "shares"),
       comments = M.sum(daily, "comments"),
     },
     traffic = youtube.object(by_source),
-    shorts_share = total > 0 and math.floor((by_source.SHORTS or 0) / total * 10000 + 0.5) / 10000 or require("dkjson").null,
+    shorts_share = share(by_source.SHORTS or 0, total),
     note = M.NOTE,
   }
 end

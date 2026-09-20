@@ -1,11 +1,9 @@
--- YouTube Data API v3 (and Analytics API v2) client: JSON calls, resumable
--- video upload, thumbnail and playlist helpers. Bodies are sent as given;
--- nothing is added.
 local json = require("dkjson")
 local socket = require("socket")
 local http = require("tuba.http")
 local auth = require("tuba.auth")
 local config = require("tuba.config")
+local util = require("tuba.util")
 
 local M = {}
 
@@ -19,9 +17,8 @@ M.SLEEP = socket.sleep
 M.THUMBNAIL_MAX = 2 * 1024 * 1024
 M.BANNER_MAX = 6 * 1024 * 1024
 
-local function array(t) return setmetatable(t, { __jsontype = "array" }) end
-local function object(t) return setmetatable(t, { __jsontype = "object" }) end
-M.array, M.object = array, object
+local array = util.array
+M.array, M.object = util.array, util.object
 
 local function decode(body)
   local v = json.decode(body or "")
@@ -70,6 +67,14 @@ local function request(req)
   return http.request(req)
 end
 
+-- the response, or an error for no answer and for any status but 2xx
+local function send(req)
+  local res, err = request(req)
+  if not res then error("YouTube request failed: " .. err, 0) end
+  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
+  return res
+end
+
 local function url_with(base, path, query)
   local qs = query and http.encode_query(query) or ""
   return base .. path .. (qs ~= "" and ("?" .. qs) or "")
@@ -77,7 +82,7 @@ end
 
 -- path is relative to the Data API, or a full URL (the Analytics API)
 function M.call(method, path, query, body)
-  local res, err = request{
+  local res = send{
     method = method,
     url = url_with(path:match("^https?://") and "" or M.API, path, query),
     headers = {
@@ -86,8 +91,6 @@ function M.call(method, path, query, body)
     },
     body = body and json.encode(body) or nil,
   }
-  if not res then error("YouTube request failed: " .. err, 0) end
-  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
   return decode(res.body) or {}
 end
 
@@ -234,7 +237,7 @@ function M.upload_video(body, params, path)
   if not size then error("Cannot read file: " .. err, 0) end
   local query = { uploadType = "resumable" }
   for k, v in pairs(params) do query[k] = v end
-  local res, rerr = request{
+  local res = send{
     method = "POST",
     url = url_with(M.UPLOAD, "/videos", query),
     headers = {
@@ -245,8 +248,6 @@ function M.upload_video(body, params, path)
     },
     body = json.encode(body),
   }
-  if not res then error("YouTube request failed: " .. rerr, 0) end
-  if res.status ~= 200 then error(M.api_error(res), 0) end
   local session = res.headers.location
   if not session then error("YouTube did not return an upload session URL", 0) end
 
@@ -298,14 +299,12 @@ end
 
 function M.set_thumbnail(video_id, path)
   local req = M.thumbnail_request(video_id, path)
-  local res, rerr = request{
+  local res = send{
     method = "POST",
     url = req.url,
     headers = { authorization = bearer(), ["content-type"] = req.mime },
     body = req.bytes,
   }
-  if not res then error("YouTube request failed: " .. rerr, 0) end
-  if res.status ~= 200 then error(M.api_error(res), 0) end
   return decode(res.body) or {}
 end
 
@@ -339,14 +338,12 @@ function M.upload_multipart(path, query, meta, mime, bytes)
   local q = { uploadType = "multipart" }
   for k, v in pairs(query or {}) do q[k] = v end
   local part = M.multipart(meta, mime, bytes)
-  local res, err = request{
+  local res = send{
     method = "POST",
     url = url_with(M.UPLOAD, path, q),
     headers = { authorization = bearer(), ["content-type"] = part.content_type },
     body = part.body,
   }
-  if not res then error("YouTube request failed: " .. err, 0) end
-  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
   return decode(res.body) or {}
 end
 
@@ -354,14 +351,12 @@ end
 function M.upload_media(path, query, mime, bytes)
   local q = { uploadType = "media" }
   for k, v in pairs(query or {}) do q[k] = v end
-  local res, err = request{
+  local res = send{
     method = "POST",
     url = url_with(M.UPLOAD, path, q),
     headers = { authorization = bearer(), ["content-type"] = mime },
     body = bytes,
   }
-  if not res then error("YouTube request failed: " .. err, 0) end
-  if res.status < 200 or res.status >= 300 then error(M.api_error(res), 0) end
   return decode(res.body) or {}
 end
 

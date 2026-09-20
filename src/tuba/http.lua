@@ -1,5 +1,4 @@
--- One HTTPS call. Everything network-shaped goes through M.request so tests
--- can swap it for a fake.
+-- The only module that touches the network. Tests replace M.request.
 local https = require("ssl.https")
 local http = require("socket.http")
 local ltn12 = require("ltn12")

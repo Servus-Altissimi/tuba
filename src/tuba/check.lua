@@ -1,10 +1,9 @@
--- Pre-upload lint: what ffprobe says about the file, what YouTube's limits
--- say about the text, and what the Shorts feed will show of the title.
--- Problems block an upload; warnings are printed and let it through.
+-- Problems block an upload, warnings do not.
 local json = require("dkjson")
 local config = require("tuba.config")
 local youtube = require("tuba.youtube")
 local video = require("tuba.video")
+local given = require("tuba.util").given
 
 local M = {}
 
@@ -69,11 +68,6 @@ local function count_hashtags(s)
   local n = 0
   for _ in (s or ""):gmatch("#[%w_]+") do n = n + 1 end
   return n
-end
-
-local function given(v)
-  if v == nil or v == json.null then return nil end
-  return v
 end
 
 -- args: file (required), title, description, tags
