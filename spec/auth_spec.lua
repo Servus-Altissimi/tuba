@@ -110,6 +110,22 @@ describe("auth", function()
       assert.equal("600", mode)
     end)
 
+    it("keeps the old token when the new one cannot be written", function()
+      auth.save_token({ access_token = "old", refresh_token = "r", expires_at = 5000 })
+      local open = io.open
+      io.open = function(p, mode)
+        if mode ~= "wb" then return open(p, mode) end
+        open(p, mode):close()
+        return { write = function() return nil, "No space left on device" end, close = function() return true end }
+      end
+      local ok, err = pcall(auth.save_token, { access_token = "new", refresh_token = "r2", expires_at = 6000 })
+      io.open = open
+      assert.is_false(ok)
+      assert.truthy(tostring(err):find("No space left", 1, true))
+      assert.equal("r", auth.load_token().refresh_token)
+      assert.is_false(config.exists(config.token_path() .. ".tmp"))
+    end)
+
     it("asks for re-auth when the refresh is rejected", function()
       write_secret()
       auth.save_token({ access_token = "old", refresh_token = "r", expires_at = 0 })

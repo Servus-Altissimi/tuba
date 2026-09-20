@@ -109,21 +109,21 @@ function M.read_file(path)
   return s
 end
 
+-- Replaces the file only once the new one is complete, so a full disk cannot
+-- eat a token. Nobody else can read it, not even while it is written.
 function M.write_file(path, s)
-  local f, err = io.open(path, "wb")
+  local tmp = path .. ".tmp"
+  local f, err = io.open(tmp, "wb")
   if not f then return nil, err end
-  f:write(s)
-  f:close()
-  return true
-end
-
--- for tokens and secrets: nobody else can read it, not even while it is written
-function M.write_private(path, s)
-  local f, err = io.open(path, "wb")
-  if not f then return nil, err end
-  M.chmod600(path)
-  f:write(s)
-  f:close()
+  M.chmod600(tmp)
+  local ok
+  ok, err = f:write(s)
+  if ok then ok, err = f:close() else f:close() end
+  if ok then ok, err = os.rename(tmp, path) end
+  if not ok then
+    os.remove(tmp)
+    return nil, err
+  end
   return true
 end
 

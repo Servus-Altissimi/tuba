@@ -62,7 +62,7 @@ end
 
 function M.save_token(tok, path)
   path = path or config.token_path()
-  assert(config.write_private(path, json.encode(tok, { indent = true })))
+  assert(config.write_file(path, json.encode(tok, { indent = true })))
   return path
 end
 
@@ -78,7 +78,7 @@ function M.prepare_profile()
   if config.exists(secret) then return dir end
   local from = config.base() .. "/" .. config.DEFAULT_PROFILE .. "/client_secret.json"
   if from ~= secret and config.exists(from) then
-    assert(config.write_private(secret, assert(config.read_file(from))))
+    assert(config.write_file(secret, assert(config.read_file(from))))
   end
   return dir
 end

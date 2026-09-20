@@ -40,7 +40,9 @@ function H.call(session, id, name, args)
 end
 
 function H.tmpfile(content, suffix)
-  local path = os.tmpname() .. (suffix or "")
+  local base = os.tmpname()
+  if suffix then os.remove(base) end
+  local path = base .. (suffix or "")
   local f = assert(io.open(path, "wb"))
   f:write(content or "")
   f:close()
