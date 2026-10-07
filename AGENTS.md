@@ -2,7 +2,7 @@
 
 To install tuba for someone, follow `SETUP.md`. This file is for changing it.
 
-- A tool is one `srv:tool{}` in `src/tuba/tools.lua`. The terminal commands are made
+- A tool is one `tool{}` in `src/tuba/tools.lua`. The terminal commands are made
   from the same definitions, so a tool needs no code of its own there.
 - `http.lua` is the only file that touches the network. The tests replace its
   `request`, so they need no account. Never add a test that calls Google.

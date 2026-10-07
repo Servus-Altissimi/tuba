@@ -330,7 +330,15 @@ local function preset_input(extra, required)
 end
 
 function M.register(srv)
-  srv:tool{
+  -- write and record are ours; RocksMCP refuses fields it does not know
+  local function tool(t)
+    t.input.properties.profile = PROFILE
+    t.handler = wrap{ name = t.name, input = t.input, handler = t.handler, write = t.write, record = t.record }
+    t.write, t.record = nil, nil
+    srv:tool(t)
+  end
+
+  tool{
     name = "upload_video",
     write = true,
     description = "Upload a video to the authorized YouTube channel with its metadata. " ..
@@ -340,7 +348,7 @@ function M.register(srv)
     handler = upload,
   }
 
-  srv:tool{
+  tool{
     name = "video_check",
     description = "Lint before uploading: ffprobe the file (vertical or square, height >= 1080, " ..
       "under 180 s for a Short, audio present, first frame not black), the title (<= 100 characters, no < >, " ..
@@ -357,7 +365,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "defaults_show",
     description = "The profile's upload defaults (defaults.json): " .. table.concat(defaults.ORDER, ", ") ..
       ". upload_video fills these in under the arguments it is given; hashtags_tail is appended to the description.",
@@ -367,7 +375,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "defaults_set",
     description = "Set one upload default for the profile; an empty value removes it. Booleans as true/false.",
     input = S.obj({
@@ -380,7 +388,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "video_update",
     write = true,
     description = "Change a video's metadata: fetches it, overwrites only the fields given, and sends back only the " ..
@@ -390,7 +398,7 @@ function M.register(srv)
     handler = update,
   }
 
-  srv:tool{
+  tool{
     name = "video_localize",
     write = true,
     description = "Translated title and description for a video (videos.update part=localizations). One language " ..
@@ -449,7 +457,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "caption_upload",
     write = true,
     description = "Upload a caption track (captions.insert): an .srt or .vtt file with timestamps; plain " ..
@@ -476,7 +484,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "caption_list",
     description = "Caption tracks of a video: id, language, name, kind, status, draft. Costs 50 quota units.",
     input = S.obj({ video_id = S.str("The video") }, { "video_id" }),
@@ -493,7 +501,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "caption_delete",
     write = true,
     description = "Delete a caption track by its id (from caption_list). Needs confirm = true. Costs 50 quota units.",
@@ -509,7 +517,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "comment_post",
     write = true,
     description = "Post a top-level comment on a video (commentThreads.insert). Pinning and hearting are not " ..
@@ -529,7 +537,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "comment_list",
     description = "Comment threads of a video with their replies, newest first, all pages " ..
       "(1 quota unit per 100). Pinned and hearted state is not in the API.",
@@ -563,7 +571,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "comment_reply",
     write = true,
     description = "Reply to a comment (comments.insert with parentId). Costs 50 quota units.",
@@ -581,7 +589,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "comment_moderate",
     write = true,
     description = "Set a comment's moderation status on your own video: published, heldForReview or rejected " ..
@@ -599,7 +607,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "channel_update",
     write = true,
     description = "Change the channel's description, keywords, country or default language " ..
@@ -617,7 +625,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "channel_banner_set",
     write = true,
     description = "Upload a channel banner (channelBanners.insert, a .jpg or .png of at least 2048x1152 under " ..
@@ -641,7 +649,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "playlist_create",
     write = true,
     description = "Create a playlist (playlists.insert). Costs 50 quota units.",
@@ -656,7 +664,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "bootstrap",
     write = true,
     description = "A fresh channel to ready in one call: log in if the profile has no token, channel_update from " ..
@@ -717,7 +725,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "video_delete",
     write = true,
     record = function(args, res) return { id = table.concat(res.deleted or {}, ",") } end,
@@ -747,7 +755,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "thumbnail_set",
     write = true,
     description = "Set a video's custom thumbnail from a .jpg/.png/.gif under 2 MB. Costs 50 quota units.",
@@ -767,7 +775,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "playlist_add",
     write = true,
     description = "Add a video to the end of a playlist. Costs 50 quota units.",
@@ -785,7 +793,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "playlist_item_delete",
     write = true,
     description = "Remove an item from a playlist by its playlist item id (from playlist_items), " ..
@@ -802,14 +810,14 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "channel",
     description = "The authorized channel: id, title, handle, counts and the uploads playlist id. 1 quota unit.",
     input = S.obj({}),
     handler = function() return youtube.my_channel() end,
   }
 
-  srv:tool{
+  tool{
     name = "video_list",
     description = "Metadata, status and statistics for videos by id, any number (fetched 50 per call, " ..
       "1 quota unit each). Ids YouTube does not return come back under missing. Known gaps: tags read within " ..
@@ -822,7 +830,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "playlist_items",
     description = "Every item of a playlist, in order, following pages to the end (1 quota unit per 50). " ..
       "The item id is what playlist_item_delete takes.",
@@ -832,7 +840,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "my_videos",
     description = "Every video on the authorized channel with metadata, status and statistics, newest first " ..
       "(channel, uploads playlist pages, then 1 quota unit per 50 videos).",
@@ -848,7 +856,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "search",
     description = "search.list for videos: query, published after a date, duration class, order. Costs 100 quota " ..
       "units per call (a hundredth of the day), so ask once with a good query. With stats, one videos.list " ..
@@ -900,7 +908,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "video_categories",
     description = "Assignable video categories (id + title) for a region. Use the id as category_id in upload_video.",
     input = S.obj({
@@ -912,7 +920,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "languages",
     description = "Languages YouTube accepts (BCP-47 code + name). Use the code as language in upload_video.",
     input = S.obj({ hl = S.str("Language for the names, e.g. fr") }),
@@ -921,7 +929,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_report",
     description = "A YouTube Analytics query for the authorized channel (ids=channel==MINE). " ..
       "Returns column names and rows. " .. analytics.NOTE,
@@ -940,7 +948,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_videos",
     description = "Views, engaged views, stayed_ratio (engagedViews / views), average view percentage and " ..
       "duration, likes per video, most viewed first. " .. analytics.NOTE,
@@ -952,7 +960,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_daily",
     description = "Views, engaged views, stayed_ratio, minutes watched and subscribers gained per day, " ..
       "for the channel or one video. " .. analytics.NOTE,
@@ -960,7 +968,7 @@ function M.register(srv)
     handler = analytics.daily,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_traffic",
     description = "Views and engaged views per traffic source type, for the channel or one video. With source, " ..
       "the detail behind that one type (search terms for YT_SEARCH, channels for YT_CHANNEL, sounds for " ..
@@ -969,7 +977,7 @@ function M.register(srv)
     handler = analytics.traffic,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_retention",
     description = "Audience retention of one video: watch ratio at each elapsed-time ratio. " .. analytics.NOTE,
     input = preset_input(nil, { "start_date", "end_date", "video_id" }),
@@ -979,7 +987,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "analytics_shorts",
     description = "The verdict on one Short over its last N days (default 7): per day views, engaged views, " ..
       "stayed_ratio, average view percentage and duration, likes, shares, comments; totals; views per traffic " ..
@@ -993,7 +1001,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "whoami",
     description = "Authorization status, the profile and its directory, and the channel uploads would go to.",
     input = S.obj({}),
@@ -1004,7 +1012,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "authorize",
     description = "Run the Google OAuth login for the profile: opens a browser, waits for consent " ..
       "(up to 5 minutes), stores the token in the profile directory. The consent screen is where " ..
@@ -1017,7 +1025,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "profiles",
     description = "Every profile under the tuba config directory with its channel (title, handle, id, " ..
       "subscribers, videos) and whether its token works. One channels.list per profile.",
@@ -1049,7 +1057,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "ledger",
     description = "What this profile sent: one line per write (time, tool, id, title, quota units, a hash of the " ..
       "arguments), newest last. all = true includes the reads that cost quota.",
@@ -1063,7 +1071,7 @@ function M.register(srv)
     end,
   }
 
-  srv:tool{
+  tool{
     name = "quota",
     description = "Today's Data API quota use for the profile, summed from its ledger over the Pacific-time day " ..
       "YouTube resets on, against the 10,000 unit daily budget.",
@@ -1073,11 +1081,6 @@ function M.register(srv)
     end,
   }
 
-  for _, name in ipairs(srv.registry.tool_order) do
-    local t = srv.registry.tools[name]
-    t.input.properties.profile = PROFILE
-    t.handler = wrap(t)
-  end
   return srv
 end
 
